@@ -38,11 +38,12 @@ class RenderRichText
 
     /**
      * @param  array<mixed>  $document
+     * @param  array<string, string>  $stagedUrls
      * @return array{json: array<string, mixed>, html: string, mediaIds: list<string>, hasContent: bool}
      */
-    public function handle(array $document, Organization $organization, string $field): array
+    public function handle(array $document, Organization $organization, string $field, array $stagedUrls = []): array
     {
-        $metrics = ['nodes' => 0, 'length' => 0, 'media' => [], 'hasContent' => false];
+        $metrics = ['nodes' => 0, 'length' => 0, 'media' => [], 'hasContent' => false, 'urls' => $stagedUrls];
         [$json, $html] = $this->render($document, 'root', $organization, $field, $metrics, 0);
 
         return [
@@ -55,7 +56,7 @@ class RenderRichText
 
     /**
      * @param  array<mixed>  $node
-     * @param  array{nodes: int, length: int, media: list<string>, hasContent: bool}  $metrics
+     * @param  array{nodes: int, length: int, media: list<string>, hasContent: bool, urls: array<string, string>}  $metrics
      * @return array{array<string, mixed>, string}
      */
     private function render(array $node, string $parent, Organization $organization, string $field, array &$metrics, int $depth): array
@@ -94,7 +95,7 @@ class RenderRichText
 
             $id = Str::lower($id);
             $alt = is_string($attrs['alt'] ?? null) ? mb_substr($attrs['alt'], 0, 255) : '';
-            $url = route('organizations.question-media.show', [$organization, $id], absolute: false);
+            $url = $metrics['urls'][$id] ?? route('organizations.question-media.show', [$organization, $id], absolute: false);
             $metrics['media'][] = $id;
             $metrics['hasContent'] = true;
 

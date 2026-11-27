@@ -82,16 +82,24 @@ does not create or update a draft.
 
 ### Import
 
-  Method   Route                                    Purpose
-  -------- ---------------------------------------- -----------------------------
-  POST     `/organizations/{org}/imports`           Upload and create batch
-  GET      `/imports/{batch}`                       Batch status
-  GET      `/imports/{batch}/items`                 Parsed items
-  PATCH    `/imports/{batch}/items/{item}`          Correct parsed item
-  POST     `/imports/{batch}/items/{item}/accept`   Accept item
-  POST     `/imports/{batch}/items/{item}/reject`   Reject item
-  POST     `/imports/{batch}/confirm`               Confirm selected items
-  POST     `/imports/{batch}/retry`                 Retry eligible failed stage
+Routes are scoped to `/organizations/{organization}/imports`. The
+upload returns a redirect to the batch page, which polls for completion.
+Corrections and confirmations include the current item version.
+
+| Method | Path under the imports prefix | Purpose |
+| --- | --- | --- |
+| GET | `/` | List visible batches |
+| POST | `/` | Upload multipart `document` and optional `allow_ai` |
+| GET | `/template/{format}` | Download the RTF or DOCX template |
+| GET | `/{import}` | Batch status and paginated candidates |
+| GET | `/{import}/images/{asset}` | Serve an authorized image |
+| GET | `/{import}/items/{item}/edit` | Open the correction form |
+| PATCH | `/{import}/items/{item}` | Save the editor payload with `version` |
+| POST | `/{import}/items/{item}/preview` | Validate and render editor content |
+| POST | `/{import}/items/{item}/reject` | Reject one item using its `version` |
+| POST | `/{import}/confirm` | Confirm selected `items` as `{id, version}` pairs |
+| POST | `/{import}/retry` | Requeue a failed batch |
+| POST | `/{import}/cancel` | Cancel a queued or processing batch |
 
 ### AI
 

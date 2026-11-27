@@ -210,36 +210,39 @@ requires an active Teacher membership in the question's organization.
 
 ## `import_batches`
 
-  Field                     Type            Notes
-  ------------------------- --------------- ---------------------
-  id                        UUID/ULID       PK
-  organization_id           FK              
-  uploaded_by               FK              
-  original_filename         varchar         
-  file_path                 varchar         Private source path
-  file_type                 varchar         rtf/docx
-  status                    varchar         Batch state
-  total_questions           integer         
-  parsed_questions          integer         
-  failed_questions          integer         
-  error_summary             json nullable   Sanitized
-  created_at / updated_at   timestamps      
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | ULID | Primary key |
+| organization_id | FK | Owning organization |
+| uploaded_by | FK nullable | Original uploader |
+| disk, file_path | varchar | Private source location |
+| original_filename | varchar | Upload name for display |
+| file_type | varchar | RTF or DOCX |
+| status | varchar | Batch state |
+| generation | integer | Job generation, incremented on manual retry |
+| ai_allowed | boolean | Upload consent captured with organization permission |
+| parser_version, template_version | varchar | Versions used by this batch |
+| total_questions, parsed_questions, failed_questions | integer | Candidate counts |
+| assets | JSON nullable | Image IDs, private paths, MIME, sizes, and hashes |
+| warnings | JSON nullable | Document diagnostics |
+| error_summary | text nullable | User-facing failure message |
+| created_at, updated_at | timestamps | |
 
 ## `import_items`
 
-  Field                     Type               Notes
-  ------------------------- ------------------ ------------------------------------------------
-  id                        UUID/ULID          PK
-  import_batch_id           FK                 
-  question_id               FK nullable        Set after confirmation
-  source_order              integer            
-  raw_content               json nullable      Minimize sensitive data
-  parsed_payload            json nullable      Normalized candidate
-  confidence                decimal nullable   Optional confidence
-  status                    varchar            parsed/needs_review/invalid/confirmed/rejected
-  warnings                  json nullable      
-  errors                    json nullable      
-  created_at / updated_at   timestamps         
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | ULID | Primary key |
+| import_batch_id | FK | Parent batch |
+| question_id | FK nullable, unique | Draft created by confirmation |
+| source_order | integer | Unique within the batch |
+| version | integer | Optimistic concurrency check |
+| raw_content | JSON | Text evidence from the source |
+| parsed_payload | JSON | Question editor input |
+| answer_key_status | varchar | found, missing, ambiguous, or not_applicable |
+| status | varchar | parsed, needs_review, invalid, confirmed, or rejected |
+| warnings, errors | JSON | Item diagnostics |
+| created_at, updated_at | timestamps | |
 
 ## `ai_jobs`
 

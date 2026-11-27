@@ -1,0 +1,51 @@
+{
+    "fixtures": ["golden-template.rtf", "golden-template.docx"],
+    "items": [
+        {
+            "source_order": 1,
+            "question_type": "multiple_choice_single",
+            "name": "Bilangan genap",
+            "question_text": "Manakah bilangan genap?",
+            "default_mark": 2,
+            "answers": [
+                {
+                    "text": "2",
+                    "fraction": 100
+                },
+                {
+                    "text": "3",
+                    "fraction": 0
+                },
+                {
+                    "text": "5",
+                    "fraction": 0
+                },
+                {
+                    "text": "7",
+                    "fraction": 0
+                }
+            ],
+            "general_feedback": "Bilangan genap habis dibagi 2.",
+            "answer_key_status": "found"
+        },
+        {
+            "source_order": 2,
+            "question_type": "multiple_choice_single",
+            "name": "Bilangan positif",
+            "question_text": "Manakah bilangan positif?",
+            "answers": [
+                {
+                    "text": "1",
+                    "fraction": null
+                },
+                {
+                    "text": "-1",
+                    "fraction": null
+                }
+            ],
+            "general_feedback": null,
+            "answer_key_status": "missing",
+            "needs_human_review": true
+        }
+    ]
+}

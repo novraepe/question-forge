@@ -29,72 +29,55 @@ A later phase may add these through isolated conversion/OCR pipelines.
 
 ## 3. Extractor boundary
 
-Use a common interface:
+`DocumentExtractor` defines `inspect(string $path): void` and
+`extract(string $path): ExtractedDocument`. The worker copies the private
+source to a temporary stream before extracting it. The format-specific
+extractors keep ordered blocks of paragraphs, formatted text, tables, and
+references to private raster images. DOCX uses ZIP and DOM. RTF uses a
+group-aware tokenizer.
 
-``` php
-interface DocumentExtractorInterface
-{
-    public function supports(string $mimeType): bool;
-    public function extract(StoredDocument $document): ExtractedDocument;
-}
-```
-
-Implement format-specific extractors. The extracted document should
-preserve: - Paragraph order. - Text runs where feasible. - Table
-structure. - Image references. - Heading/style information where
-feasible. - Page/section markers if available.
-
-Do not make the AI provider responsible for reading raw RTF/DOCX
-binaries. Extract and normalize document content first, then send only
-the relevant representation.
+The parser supports basic bold, italic, underline, and strike formatting.
+DOCX preserves basic heading levels and links. Layout, nested tables,
+page boundaries, equations, and embedded objects require review in the
+editor. The preview reports recognized unsupported elements.
 
 ## 4. Deterministic parser
 
-The parser must: - Recognize explicit question boundaries. - Recognize
-supported question type labels. - Recognize option markers A--E (and
-configurable variants). - Recognize answer-key markers. - Recognize
-feedback/explanation markers. - Preserve original text. - Detect
-incomplete/ambiguous structures. - Return structured parse diagnostics.
+The parser recognizes the official template, its five type labels, and
+explicit A–L options. When two or more paragraphs begin with a literal
+number and punctuation, the parser offers those boundaries for review.
+A source with uncertain boundaries may be shown as one item. Answer
+keys belong to their question block. Missing or conflicting keys block
+confirmation until a teacher sets the key in the editor.
 
-Avoid a single global regex. Use staged tokenization/state parsing or
-document-aware parsing.
+## 5. AI fallback
 
-## 5. AI fallback conditions
+An organization administrator enables assistance in **Ringkasan**.
+The teacher opts in for each upload. When deterministic boundaries are
+uncertain and an HTTPS provider is configured, the worker sends up to
+80 short text excerpts with common email and phone patterns masked.
+The provider returns ranges, supported type suggestions, and source
+quotes. The adapter checks that ranges cover the excerpts in order and
+that the evidence matches source text. The original extracted content
+supplies the candidate and answer fields. Provider errors and invalid
+suggestions leave the deterministic candidates available for review.
 
-AI extraction may run when: - Template markers are absent. - Question
-boundaries are ambiguous. - Answer key placement varies. - Text/table
-structure needs semantic interpretation.
+## 6. Stored candidates
 
-Do not call AI for documents that deterministic parsing has already
-handled completely unless the user explicitly requests AI analysis.
-
-## 6. Canonical candidate schema
-
-``` json
-{
-  "source_order": 1,
-  "question_type": "multiple_choice_single",
-  "name": "Question 1",
-  "question_content": {},
-  "answers": [],
-  "general_feedback": null,
-  "answer_key_status": "found",
-  "source_evidence": [],
-  "warnings": [],
-  "errors": [],
-  "needs_human_review": true
-}
-```
-
-The production JSON Schema must be versioned. Use `null` for unavailable
-optional values. Do not silently discard unsupported content.
+Each item keeps its source order, source text, the editor payload,
+answer-key status, diagnostics, and an edit version. The batch stores
+parser and template versions. A successful confirmation writes a
+draft with its first revision and associates the item with that draft.
+The batch transaction rolls back if any selected item fails validation.
+Replaying a successful confirmation skips items that already have drafts.
 
 ## 7. Import statuses
 
-Batch: - uploaded - queued - processing - preview_ready - completed -
-completed_with_warnings - failed - cancelled
+Batch states are `queued`, `processing`, `preview_ready`, `completed`,
+`completed_with_warnings`, `failed`, and `cancelled`.
 
-Item: - parsed - needs_review - invalid - confirmed - rejected
+Item states are `parsed`, `needs_review`, `invalid`, `confirmed`, and
+`rejected`.
 
 ## 8. Preview UX requirements
 
@@ -109,23 +92,22 @@ Show document-level and item-level issues separately.
 
 -   Unsupported file: reject before queueing.
 -   Extraction failure: mark batch failed with actionable message.
--   AI provider failure: keep deterministic result and mark AI step
-    failed; allow retry.
+-   AI provider failure: keep the deterministic candidates and show a
+    batch warning.
 -   Invalid item: allow other valid items to be reviewed.
 -   User cancellation: stop queued work where safe.
+-   A failed batch can be queued again from its detail page.
 -   Duplicate job: enforce idempotency.
 -   Never mark a batch complete if unconfirmed items remain; use a state
     that accurately represents partial completion.
 
-## 10. Security
+## 10. File handling
 
--   Store uploaded documents privately.
--   Do not serve raw uploads from a public directory.
--   Validate file signatures, not only extensions.
--   Enforce file size and decompression limits.
--   Consider malware scanning.
--   Run LibreOffice or other converters in a restricted
-    process/container with time/memory limits.
--   Do not execute macros or embedded scripts.
--   Sanitize extracted HTML before preview.
--   Treat document text as untrusted prompt content.
+Sources and extracted images use a private disk. Teachers can open
+their own batches, and organization administrators can open batches
+from their organization. Original uploads are never served by the app.
+A document can contain up to 150 candidates, 10,000 blocks, and 50
+distinct raster images. Each image can be up to 5 MiB and 4096 pixels
+per side. DOCX has separate limits for archive entries and expanded
+size, and the XML parser has network access disabled. The extractors
+do not execute office macros or embedded scripts.

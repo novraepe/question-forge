@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Organizations\AcademicYearController;
+use App\Http\Controllers\Organizations\DocumentImportController;
 use App\Http\Controllers\Organizations\OrganizationController;
 use App\Http\Controllers\Organizations\OrganizationMemberController;
 use App\Http\Controllers\Organizations\QuestionBankController;
@@ -31,6 +32,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 ->names('memberships')
                 ->except('show')
                 ->middleware('can:manage,organization');
+
+            Route::prefix('imports')->name('imports.')->group(function (): void {
+                Route::get('/', [DocumentImportController::class, 'index'])->name('index');
+                Route::post('/', [DocumentImportController::class, 'store'])->name('store')->middleware('throttle:10,1');
+                Route::get('template/{format}', [DocumentImportController::class, 'template'])->whereIn('format', ['rtf', 'docx'])->name('template');
+                Route::get('{import}', [DocumentImportController::class, 'show'])->name('show');
+                Route::get('{import}/images/{asset}', [DocumentImportController::class, 'image'])->whereUlid('asset')->name('image');
+                Route::post('{import}/confirm', [DocumentImportController::class, 'confirm'])->name('confirm');
+                Route::post('{import}/retry', [DocumentImportController::class, 'retry'])->name('retry');
+                Route::post('{import}/cancel', [DocumentImportController::class, 'cancel'])->name('cancel');
+                Route::get('{import}/items/{item}/edit', [DocumentImportController::class, 'edit'])->name('items.edit');
+                Route::patch('{import}/items/{item}', [DocumentImportController::class, 'update'])->name('items.update');
+                Route::post('{import}/items/{item}/preview', [DocumentImportController::class, 'preview'])->name('items.preview');
+                Route::post('{import}/items/{item}/reject', [DocumentImportController::class, 'reject'])->name('items.reject');
+            });
 
             Route::get('questions', [QuestionBankController::class, 'index'])->name('questions.index');
             Route::get('questions/create', [QuestionController::class, 'create'])->name('questions.create');

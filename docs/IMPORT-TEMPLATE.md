@@ -99,6 +99,7 @@ Jelaskan manfaat penerapan VLAN pada jaringan sekolah dan berikan dua contoh pen
 
 -   `[QUESTION]` starts a question.
 -   `[END]` ends a question.
+-   Put each marker, metadata field, and option on its own paragraph.
 -   `TYPE` is required.
 -   `NAME` is recommended.
 -   `MARK` is optional and defaults according to application policy.

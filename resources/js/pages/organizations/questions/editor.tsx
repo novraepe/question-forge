@@ -19,6 +19,11 @@ import {
 } from '@/components/questions/rich-text-editor';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { show as showImport } from '@/routes/organizations/imports';
+import {
+    preview as previewImportItem,
+    update as updateImportItem,
+} from '@/routes/organizations/imports/items';
 import {
     index,
     preview,
@@ -48,6 +53,14 @@ type Props = {
     question: QuestionDraft | null;
     subjects: Option[];
     categories: Option[];
+    importItem?: {
+        id: string;
+        batchId: string;
+        sourceOrder: number;
+        evidence: string;
+        warnings: string[];
+        errors: Record<string, string>;
+    };
 };
 
 const defaultConfig: QuestionConfig = {
@@ -119,7 +132,7 @@ export default function QuestionEditor(props: Props) {
     return <EditorForm key={key} {...props} />;
 }
 
-function EditorForm({ question, subjects, categories }: Props) {
+function EditorForm({ question, subjects, categories, importItem }: Props) {
     const organization = useOrganization();
     const form = useForm<QuestionInput>(initialInput(question));
     const [answerKeys, setAnswerKeys] = useState(() =>
@@ -136,11 +149,14 @@ function EditorForm({ question, subjects, categories }: Props) {
     >;
     const busy = form.processing || previewRequest.processing || uploads > 0;
     const data = form.data;
+    const importArgs: [string, string, string] | null = importItem
+        ? [organization.id, importItem.batchId, importItem.id]
+        : null;
 
     function changeType(type: QuestionType) {
         const sameOptions =
             isMultipleChoice(data.question_type) && isMultipleChoice(type);
-        const answers = sameOptions
+        let answers = sameOptions
             ? data.answers.map((answer, index) => ({
                   ...answer,
                   fraction:
@@ -153,6 +169,9 @@ function EditorForm({ question, subjects, categories }: Props) {
                             : '0',
               }))
             : defaultAnswers(type);
+        if (importItem && isMultipleChoice(type)) {
+            answers = answers.map((answer) => ({ ...answer, fraction: '' }));
+        }
 
         if (!sameOptions) {
             setAnswerKeys(answers.map(() => keyCounter.current++));
@@ -162,6 +181,13 @@ function EditorForm({ question, subjects, categories }: Props) {
             ...current,
             question_type: type,
             answers,
+            config: {
+                ...current.config,
+                correct_answer:
+                    importItem && type === 'true_false'
+                        ? null
+                        : current.config.correct_answer,
+            },
         }));
         form.clearErrors();
         previewRequest.clearErrors();
@@ -230,9 +256,11 @@ function EditorForm({ question, subjects, categories }: Props) {
         previewRequest.clearErrors();
         setPreviewFailure(undefined);
         form.submit(
-            question
-                ? update([organization.id, question.id])
-                : store(organization.id),
+            importArgs
+                ? updateImportItem(importArgs)
+                : question
+                  ? update([organization.id, question.id])
+                  : store(organization.id),
             { preserveScroll: true },
         );
     }
@@ -246,9 +274,11 @@ function EditorForm({ question, subjects, categories }: Props) {
         try {
             setPreviewData(
                 await previewRequest.submit(
-                    question
-                        ? previewEdit([organization.id, question.id])
-                        : preview(organization.id),
+                    importArgs
+                        ? previewImportItem(importArgs)
+                        : question
+                          ? previewEdit([organization.id, question.id])
+                          : preview(organization.id),
                     {
                         onError: () => {
                             validationFailed = true;
@@ -265,15 +295,31 @@ function EditorForm({ question, subjects, categories }: Props) {
 
     return (
         <OrganizationPage
-            title={question ? 'Ubah draf soal' : 'Buat soal'}
+            title={
+                importItem
+                    ? 'Koreksi soal ' + importItem.sourceOrder
+                    : question
+                      ? 'Ubah draf soal'
+                      : 'Buat soal'
+            }
             action={
                 <div className="flex flex-wrap gap-2">
                     <Button variant="outline" asChild>
-                        <Link href={index(organization.id)}>
-                            <ArrowLeft aria-hidden /> Bank soal
+                        <Link
+                            href={
+                                importItem
+                                    ? showImport([
+                                          organization.id,
+                                          importItem.batchId,
+                                      ])
+                                    : index(organization.id)
+                            }
+                        >
+                            <ArrowLeft aria-hidden />{' '}
+                            {importItem ? 'Kembali ke impor' : 'Bank soal'}
                         </Link>
                     </Button>
-                    {question && (
+                    {question && !importItem && (
                         <Button variant="outline" asChild>
                             <Link href={show([organization.id, question.id])}>
                                 Lihat soal
@@ -283,6 +329,31 @@ function EditorForm({ question, subjects, categories }: Props) {
                 </div>
             }
         >
+            {importItem && (
+                <details open className="rounded-xl border p-4">
+                    <summary className="cursor-pointer font-medium">
+                        Kutipan dokumen sumber
+                    </summary>
+                    <p className="mt-3 text-sm break-words whitespace-pre-wrap">
+                        {importItem.evidence}
+                    </p>
+                    {[
+                        ...importItem.warnings,
+                        ...Object.values(importItem.errors),
+                    ].length > 0 && (
+                        <ul className="mt-3 list-disc ps-5 text-sm text-muted-foreground">
+                            {[
+                                ...new Set([
+                                    ...importItem.warnings,
+                                    ...Object.values(importItem.errors),
+                                ]),
+                            ].map((message) => (
+                                <li key={message}>{message}</li>
+                            ))}
+                        </ul>
+                    )}
+                </details>
+            )}
             <form onSubmit={save} className="space-y-5">
                 <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]">
                     <div className="min-w-0 space-y-5">
@@ -560,7 +631,11 @@ function EditorForm({ question, subjects, categories }: Props) {
                     </Button>
                     <Button type="submit" disabled={busy}>
                         <Save aria-hidden />{' '}
-                        {form.processing ? 'Menyimpan…' : 'Simpan draf'}
+                        {form.processing
+                            ? 'Menyimpan…'
+                            : importItem
+                              ? 'Simpan koreksi'
+                              : 'Simpan draf'}
                     </Button>
                 </div>
             </form>

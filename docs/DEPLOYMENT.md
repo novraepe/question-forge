@@ -47,9 +47,13 @@ AI_DEFAULT_MODEL=
 AI_API_BASE_URL=
 AI_API_KEY=
 
+DOCUMENT_IMPORT_DISK=local
 DOCUMENT_MAX_UPLOAD_MB=25
+# Optional OpenAI-compatible chat completions endpoint
+DOCUMENT_IMPORT_AI_URL=
+DOCUMENT_IMPORT_AI_KEY=
+DOCUMENT_IMPORT_AI_MODEL=
 EXPORT_ARTIFACT_RETENTION_DAYS=14
-IMPORT_SOURCE_RETENTION_DAYS=30
 ```
 
 Do not commit real secrets. Use secret manager/environment injection.
@@ -110,6 +114,20 @@ timeout. Use dedicated workers for individual queues as load grows.
 
 Set timeouts and retry policies per job type. Avoid unlimited retries.
 Ensure worker restarts after deployment and memory limits are monitored.
+
+For document imports, enable PHP's DOM, Fileinfo, Mbstring, and ZIP
+extensions on both the web server and worker. Enable PCNTL for worker
+timeouts. Point both processes at the same private storage. For the
+default 25 MiB document limit, set PHP's `upload_max_filesize` to at least
+`25M`, `post_max_size` to at least `30M`, and the reverse proxy's request
+body limit to at least 30 MiB. Local `composer dev` listens to `default`
+and `imports` automatically.
+
+Set the three `DOCUMENT_IMPORT_AI_*` values to enable an HTTPS endpoint
+that supports structured Chat Completions. Organization permission and
+upload consent are also required. Source retention is operationally
+managed in Sprint 4. Keep any image paths referenced by question media
+when pruning import storage.
 
 ## 6. Backups
 

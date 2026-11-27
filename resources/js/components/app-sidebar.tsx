@@ -6,6 +6,7 @@ import {
     ClipboardCheck,
     Tags,
     FileQuestion,
+    FileUp,
     FolderTree,
     LayoutGrid,
     Users,
@@ -27,6 +28,7 @@ import { show } from '@/routes/organizations';
 import { index as academicYears } from '@/routes/organizations/academic-years';
 import { index as categories } from '@/routes/organizations/categories';
 import { index as memberships } from '@/routes/organizations/memberships';
+import { index as imports } from '@/routes/organizations/imports';
 import { index as bank } from '@/routes/organizations/questions';
 import { index as reviews } from '@/routes/organizations/reviews';
 import { index as tags } from '@/routes/organizations/tags';
@@ -40,7 +42,7 @@ export function AppSidebar() {
     ];
 
     if (organizationContext) {
-        const { id, canManage, canReview } = organizationContext;
+        const { id, canManage, canReview, canAuthor } = organizationContext;
 
         mainNavItems.push(
             { title: 'Ringkasan', href: show(id), icon: LayoutGrid },
@@ -58,6 +60,14 @@ export function AppSidebar() {
             href: bank(id),
             icon: FileQuestion,
         });
+
+        if (canAuthor) {
+            mainNavItems.push({
+                title: 'Impor dokumen',
+                href: imports(id),
+                icon: FileUp,
+            });
+        }
 
         if (canReview) {
             mainNavItems.push({

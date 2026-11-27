@@ -25,7 +25,7 @@ export function isMultipleChoice(type: QuestionType) {
 
 export type QuestionConfig = {
     shuffle_answers: boolean;
-    correct_answer: boolean;
+    correct_answer: boolean | null;
     case_sensitive: boolean;
     response_format: keyof typeof essayResponseFormats;
     response_required: boolean;

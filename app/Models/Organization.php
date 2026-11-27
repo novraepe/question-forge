@@ -64,9 +64,20 @@ class Organization extends Model
         return $this->hasMany(QuestionTag::class);
     }
 
+    /** @return HasMany<ImportBatch, $this> */
+    public function imports(): HasMany
+    {
+        return $this->hasMany(ImportBatch::class);
+    }
+
     public function requiresQuestionReview(): bool
     {
         return ($this->settings['review_required'] ?? true) !== false;
+    }
+
+    public function allowsImportAi(): bool
+    {
+        return ($this->settings['allow_import_ai'] ?? false) === true;
     }
 
     public function roleOf(User $user): ?OrganizationRole

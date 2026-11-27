@@ -14,14 +14,15 @@ class PrepareQuestion
 
     /**
      * @param  array<string, mixed>  $input
+     * @param  array<string, string>  $stagedUrls
      * @return array{attributes: array<string, mixed>, answers: list<array<string, mixed>>, mediaIds: list<string>}
      */
-    public function handle(Organization $organization, User $user, array $input, ?Question $question, bool $lockMedia = false): array
+    public function handle(Organization $organization, User $user, array $input, ?Question $question, bool $lockMedia = false, array $stagedUrls = []): array
     {
         $type = QuestionType::from($input['question_type']);
         $config = $this->config($type, $input['config']);
-        $prompt = $this->document($input['content_json'], $organization, 'content_json', required: true);
-        $generalFeedback = $this->document($input['general_feedback_json'] ?? null, $organization, 'general_feedback_json');
+        $prompt = $this->document($input['content_json'], $organization, 'content_json', required: true, stagedUrls: $stagedUrls);
+        $generalFeedback = $this->document($input['general_feedback_json'] ?? null, $organization, 'general_feedback_json', stagedUrls: $stagedUrls);
         $mediaIds = [...$prompt['mediaIds'], ...$generalFeedback['mediaIds']];
         $answers = [];
 
@@ -32,8 +33,9 @@ class PrepareQuestion
                 $organization,
                 $answerField.'.answer_json',
                 required: $type->isMultipleChoice(),
+                stagedUrls: $stagedUrls,
             );
-            $feedback = $this->document($answer['feedback_json'] ?? null, $organization, $answerField.'.feedback_json');
+            $feedback = $this->document($answer['feedback_json'] ?? null, $organization, $answerField.'.feedback_json', stagedUrls: $stagedUrls);
             $mediaIds = [...$mediaIds, ...$statement['mediaIds'], ...$feedback['mediaIds']];
             $text = $type === QuestionType::TrueFalse ? ($index === 0 ? 'true' : 'false') : ($answer['answer_text'] ?? '');
             $fraction = $type === QuestionType::TrueFalse
@@ -52,7 +54,11 @@ class PrepareQuestion
 
         $this->validateFractions($type, $answers, $config);
         $mediaIds = array_values(array_unique($mediaIds));
-        $this->validateMedia($organization, $user, $question, $mediaIds, $lockMedia);
+        if (count($mediaIds) > 15) {
+            throw ValidationException::withMessages(['media' => 'Gunakan maksimal 15 gambar pada satu soal.']);
+        }
+
+        $this->validateMedia($organization, $user, $question, array_values(array_diff($mediaIds, array_keys($stagedUrls))), $lockMedia);
 
         return [
             'attributes' => [
@@ -77,11 +83,12 @@ class PrepareQuestion
 
     /**
      * @param  array<mixed>|null  $input
+     * @param  array<string, string>  $stagedUrls
      * @return array{json: array<string, mixed>|null, html: string|null, mediaIds: list<string>}
      */
-    private function document(?array $input, Organization $organization, string $field, bool $required = false): array
+    private function document(?array $input, Organization $organization, string $field, bool $required = false, array $stagedUrls = []): array
     {
-        $result = $input === null ? null : $this->renderer->handle($input, $organization, $field);
+        $result = $input === null ? null : $this->renderer->handle($input, $organization, $field, $stagedUrls);
 
         if ($result === null || ! $result['hasContent']) {
             if ($required) {
@@ -164,10 +171,6 @@ class PrepareQuestion
     {
         if ($ids === []) {
             return;
-        }
-
-        if (count($ids) > 15) {
-            throw ValidationException::withMessages(['media' => 'Gunakan maksimal 15 gambar pada satu soal.']);
         }
 
         $records = $organization->questionMedia()->whereIn('id', $ids)->orderBy('id');

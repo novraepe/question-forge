@@ -17,8 +17,10 @@ import { index as subjects } from '@/routes/organizations/subjects';
 export default function OrganizationOverview({
     counts,
     requiresReview,
+    allowsImportAi,
 }: {
     requiresReview: boolean;
+    allowsImportAi: boolean;
     counts: { academicYears: number; subjects: number; categories: number };
 }) {
     const organization = useOrganization();
@@ -96,6 +98,21 @@ export default function OrganizationOverview({
                                     </option>
                                 </QuestionSelect>
                                 <InputError message={errors.review_required} />
+
+                                <Label htmlFor="organization-import-ai">
+                                    Bantuan AI saat impor soal
+                                </Label>
+                                <QuestionSelect
+                                    id="organization-import-ai"
+                                    name="allow_import_ai"
+                                    defaultValue={allowsImportAi ? '1' : '0'}
+                                >
+                                    <option value="0">Nonaktif</option>
+                                    <option value="1">
+                                        Izinkan jika guru menyetujui saat unggah
+                                    </option>
+                                </QuestionSelect>
+                                <InputError message={errors.allow_import_ai} />
 
                                 <Button disabled={processing || !isDirty}>
                                     Simpan

@@ -32,6 +32,7 @@ class OrganizationController extends Controller
 
         return Inertia::render('organizations/show', [
             'requiresReview' => $organization->requiresQuestionReview(),
+            'allowsImportAi' => $organization->allowsImportAi(),
             'counts' => [
                 'academicYears' => $organization->academic_years_count,
                 'subjects' => $organization->subjects_count,
@@ -47,10 +48,15 @@ class OrganizationController extends Controller
             Gate::authorize('manage', $scope);
             $scope->name = $request->string('name')->toString();
 
-            if ($request->has('review_required')) {
-                $scope->settings = [...($scope->settings ?? []), 'review_required' => $request->boolean('review_required')];
+            $settings = $scope->settings ?? [];
+
+            foreach (['review_required', 'allow_import_ai'] as $setting) {
+                if ($request->has($setting)) {
+                    $settings[$setting] = $request->boolean($setting);
+                }
             }
 
+            $scope->settings = $settings ?: $scope->settings;
             $scope->save();
         }, attempts: 3);
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Organisasi diperbarui.']);
