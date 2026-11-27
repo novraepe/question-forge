@@ -4,6 +4,7 @@ use App\Http\Controllers\Organizations\AcademicYearController;
 use App\Http\Controllers\Organizations\AiCandidateController;
 use App\Http\Controllers\Organizations\AiJobController;
 use App\Http\Controllers\Organizations\DocumentImportController;
+use App\Http\Controllers\Organizations\ExportJobController;
 use App\Http\Controllers\Organizations\OrganizationController;
 use App\Http\Controllers\Organizations\OrganizationMemberController;
 use App\Http\Controllers\Organizations\QuestionBankController;
@@ -48,6 +49,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::patch('{import}/items/{item}', [DocumentImportController::class, 'update'])->name('items.update');
                 Route::post('{import}/items/{item}/preview', [DocumentImportController::class, 'preview'])->name('items.preview');
                 Route::post('{import}/items/{item}/reject', [DocumentImportController::class, 'reject'])->name('items.reject');
+            });
+
+            Route::prefix('exports')->name('exports.')->group(function (): void {
+                Route::get('/', [ExportJobController::class, 'index'])->name('index');
+                Route::post('moodle-xml', [ExportJobController::class, 'store'])->middleware('throttle:12,1')->name('store');
+                Route::get('{exportJob}', [ExportJobController::class, 'show'])->name('show');
+                Route::get('{exportJob}/download', [ExportJobController::class, 'download'])->name('download');
             });
 
             Route::prefix('ai')->name('ai.')->group(function (): void {

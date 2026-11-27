@@ -25,7 +25,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
-        DevCommands::artisan('queue:listen --queue=default,imports,ai --timeout=60 --no-interaction', 'queue');
+        DevCommands::artisan('queue:listen --queue=default,imports,ai,exports --timeout=60 --no-interaction', 'queue');
     }
 
     /**

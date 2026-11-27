@@ -56,6 +56,7 @@ DOCUMENT_MAX_UPLOAD_MB=25
 DOCUMENT_IMPORT_AI_URL=
 DOCUMENT_IMPORT_AI_KEY=
 DOCUMENT_IMPORT_AI_MODEL=
+MOODLE_EXPORT_DISK=local
 EXPORT_ARTIFACT_RETENTION_DAYS=14
 ```
 
@@ -124,7 +125,7 @@ timeouts. Point both processes at the same private storage. For the
 default 25 MiB document limit, set PHP's `upload_max_filesize` to at least
 `25M`, `post_max_size` to at least `30M`, and the reverse proxy's request
 body limit to at least 30 MiB. Local `composer dev` listens to `default`,
-`imports`, and `ai` automatically.
+`imports`, `ai`, and `exports` automatically.
 
 Set the three `DOCUMENT_IMPORT_AI_*` values to enable an HTTPS endpoint
 that supports structured Chat Completions. Organization permission and
@@ -153,6 +154,14 @@ Refresh cached configuration and restart workers after changing provider
 settings. The application scheduler runs `questionforge:ai:prune` daily.
 Keep `APP_KEY` available to both the web and worker processes for decrypting
 stored AI payloads.
+
+### Moodle XML exports
+
+Enable PHP's XMLWriter and DOM extensions on the export worker. The
+`exports` queue creates artifacts on `MOODLE_EXPORT_DISK`. The web and
+worker processes need access to the same private disk. The
+`questionforge:exports:prune` scheduler task removes expired artifacts
+daily and keeps the history. Downloads expire after 14 days by default.
 
 ## 6. Backups
 

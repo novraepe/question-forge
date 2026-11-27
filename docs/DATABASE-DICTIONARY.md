@@ -287,20 +287,19 @@ requires an active Teacher membership in the question's organization.
 
 ## `export_jobs`
 
-  Field                     Type               Notes
-  ------------------------- ------------------ ------------------------------------
-  id                        UUID/ULID          PK
-  organization_id           FK                 
-  requested_by              FK                 
-  format                    varchar            moodle_xml
-  filters                   json               Selected IDs/category/filter
-  file_path                 varchar nullable   Private export path
-  status                    varchar            queued/processing/completed/failed
-  question_count            integer            
-  warnings                  json nullable      
-  errors                    json nullable      
-  exporter_version          varchar            
-  created_at / updated_at   timestamps         
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | ULID | Primary key |
+| organization_id | FK | Owning organization |
+| requested_by | FK nullable | Original requester |
+| format, mode | varchar | Moodle XML and selection, filter, or category |
+| selection | JSON | Selected question IDs and content versions |
+| disk, file_path, file_size | disk name, nullable path and bytes | Private artifact |
+| status | varchar | queued, processing, completed, completed_with_warnings, failed, or expired |
+| question_count | integer | Number of selected questions |
+| warnings, errors | JSON nullable | Question ID, field path, and diagnostic message |
+| exporter_version | varchar | Moodle compatibility target and writer version |
+| expires_at, created_at, updated_at | timestamps | Artifact retention and job history |
 
 ## `audit_logs`
 

@@ -7,6 +7,7 @@ import {
     OrganizationPage,
     useOrganization,
 } from '@/components/organizations/organization-page';
+import { MoodleExportButton } from '@/components/questions/moodle-export-button';
 import { Pagination } from '@/components/organizations/pagination';
 import {
     QuestionField,
@@ -138,6 +139,15 @@ function QuestionDetailContent({
                             <ArrowLeft aria-hidden /> Bank soal
                         </Link>
                     </Button>
+                    {organization.canAuthor && (
+                        <MoodleExportButton
+                            selection={{
+                                mode: 'selection',
+                                question_ids: [question.id],
+                            }}
+                            label="Ekspor soal"
+                        />
+                    )}
                     {organization.canAuthor && (
                         <Button variant="outline" asChild>
                             <Link

@@ -6,6 +6,7 @@ import {
     OrganizationPage,
     useOrganization,
 } from '@/components/organizations/organization-page';
+import { MoodleExportButton } from '@/components/questions/moodle-export-button';
 import { Pagination } from '@/components/organizations/pagination';
 import {
     QuestionField,
@@ -100,10 +101,17 @@ function BankContent({
         subject_id: null as string | null,
         tag_ids: [] as string[],
     });
+    const canExport = organization.canAuthor && !reviewQueue;
     const selectable = questions.data
-        .filter((question) => question.canManage)
+        .filter((question) => question.canManage || canExport)
         .map((question) => question.id);
     const selected = form.data.question_ids;
+    const manageable = new Set(
+        questions.data
+            .filter((question) => question.canManage)
+            .map((question) => question.id),
+    );
+    const canManageSelection = selected.every((id) => manageable.has(id));
     const allSelected =
         selectable.length > 0 &&
         selectable.every((id) => selected.includes(id));
@@ -267,6 +275,24 @@ function BankContent({
                 )}
             </Form>
 
+            {canExport && questions.total > 0 && (
+                <div className="flex flex-wrap items-start gap-2">
+                    <MoodleExportButton
+                        selection={{ mode: 'filter', filters }}
+                        label="Ekspor hasil filter"
+                    />
+                    {selected.length > 0 && (
+                        <MoodleExportButton
+                            selection={{
+                                mode: 'selection',
+                                question_ids: selected,
+                            }}
+                            label="Ekspor soal dipilih"
+                        />
+                    )}
+                </div>
+            )}
+
             {selectable.length > 0 && (
                 <div className="space-y-3">
                     <label className="flex items-center gap-2 text-sm">
@@ -280,9 +306,9 @@ function BankContent({
                                 )
                             }
                         />
-                        Pilih semua soal yang dapat dikelola di halaman ini
+                        Pilih semua soal di halaman ini
                     </label>
-                    {selected.length > 0 && (
+                    {selected.length > 0 && canManageSelection && (
                         <form
                             onSubmit={apply}
                             className="space-y-3 rounded-lg border bg-muted/30 p-4"
@@ -451,7 +477,7 @@ function BankContent({
                             key={question.id}
                             className="flex items-start gap-3 px-4 py-3 hover:bg-accent/50"
                         >
-                            {question.canManage && (
+                            {(question.canManage || canExport) && (
                                 <input
                                     className="mt-1.5"
                                     type="checkbox"

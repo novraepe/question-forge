@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Organizations;
 
 use App\Actions\QuestionBank\DuplicateQuestion;
 use App\Actions\QuestionBank\ManageQuestionBank;
+use App\Actions\QuestionBank\QuestionBankFilters;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Organizations\FilterQuestionsRequest;
 use App\Http\Requests\Organizations\QuestionBankActionRequest;
@@ -13,7 +14,6 @@ use App\Models\Question;
 use App\Models\QuestionRevision;
 use App\Models\QuestionStatus;
 use App\Models\User;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -24,7 +24,7 @@ use Inertia\Response;
 
 class QuestionBankController extends Controller
 {
-    public function index(FilterQuestionsRequest $request, Organization $organization): Response
+    public function index(FilterQuestionsRequest $request, Organization $organization, QuestionBankFilters $bankFilters): Response
     {
         $user = $request->user();
         $role = $organization->roleOf($user);
@@ -40,29 +40,11 @@ class QuestionBankController extends Controller
             $visible->whereIn('status', [QuestionStatus::Submitted, QuestionStatus::InReview]);
         }
 
-        $query = clone $visible;
-
-        foreach (['subject_id', 'category_id', 'status', 'question_type', 'difficulty', 'bloom_level', 'created_by'] as $field) {
-            if (isset($filters[$field])) {
-                $query->where($field, $filters[$field]);
-            }
-        }
-
-        if (isset($filters['q'])) {
-            $search = $filters['q'];
-            $query->where(fn (Builder $fields) => $fields
-                ->whereLike('name', '%'.$search.'%')->orWhereLike('question_text', '%'.$search.'%'));
-        }
-
-        $query->when($filters['tag_id'] ?? null, fn (Builder $query, string $tag) => $query->whereHas('tags', fn (Builder $tags) => $tags->whereKey($tag)));
-        $query->when($filters['from'] ?? null, fn (Builder $query, string $from) => $query->where('created_at', '>=', $from.' 00:00:00'));
-        $query->when($filters['to'] ?? null, fn (Builder $query, string $to) => $query->where('created_at', '<=', $to.' 23:59:59'));
-
-        [$sort, $direction] = FilterQuestionsRequest::Sorts[$filters['sort'] ?? 'updated_desc'];
+        $query = $bankFilters->apply(clone $visible, $filters);
 
         return Inertia::render('organizations/questions/index', [
             'questions' => $query->with(['subject:id,name', 'category:id,name', 'author:id,name', 'tags:question_tags.id,name'])
-                ->orderBy($sort, $direction)->orderBy('id')->paginate(15, [
+                ->paginate(15, [
                     'id', 'name', 'created_by', 'subject_id', 'category_id', 'question_type',
                     'status', 'difficulty', 'bloom_level', 'updated_at',
                 ])

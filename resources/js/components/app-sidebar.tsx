@@ -6,6 +6,7 @@ import {
     ClipboardCheck,
     Tags,
     FileQuestion,
+    FileDown,
     FileUp,
     FolderTree,
     LayoutGrid,
@@ -30,6 +31,7 @@ import { index as academicYears } from '@/routes/organizations/academic-years';
 import { index as aiAssistant } from '@/routes/organizations/ai';
 import { index as categories } from '@/routes/organizations/categories';
 import { index as memberships } from '@/routes/organizations/memberships';
+import { index as exports } from '@/routes/organizations/exports';
 import { index as imports } from '@/routes/organizations/imports';
 import { index as bank } from '@/routes/organizations/questions';
 import { index as reviews } from '@/routes/organizations/reviews';
@@ -67,6 +69,7 @@ export function AppSidebar() {
             mainNavItems.push(
                 { title: 'Impor dokumen', href: imports(id), icon: FileUp },
                 { title: 'Asisten AI', href: aiAssistant(id), icon: Sparkles },
+                { title: 'Ekspor Moodle', href: exports(id), icon: FileDown },
             );
         }
 

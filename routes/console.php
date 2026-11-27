@@ -11,3 +11,5 @@ Artisan::command('inspire', function () {
 Schedule::command('questionforge:media:prune')->hourly()->withoutOverlapping();
 
 Schedule::command('questionforge:ai:prune')->daily()->withoutOverlapping();
+
+Schedule::command('questionforge:exports:prune')->daily()->withoutOverlapping();

@@ -92,17 +92,14 @@ Teachers who receive a share can read and duplicate the current question.
 
 ## 5. Moodle XML export
 
-1.  User selects questions/category/filter.
-2.  Backend verifies organization scope and export permission.
-3.  Export job is created.
-4.  Preflight validation checks type, content, answers, marks, and
-    media.
-5.  Exporter maps canonical questions to Moodle XML.
-6.  Media is packaged using Moodle XML embedded-file conventions.
-7.  XML is parsed/validated.
-8.  Artifact is stored privately.
-9.  User downloads it.
-10. User imports it to Moodle staging/production and verifies output.
+Open one question or select several questions from **Bank soal**.
+The filter action exports all results across pages. **Ekspor Moodle**
+also offers category export with descendants and lists export history.
+
+The database worker runs preflight and prepares a private XML file.
+The status page reports field errors and metadata warnings. After
+download, use the Moodle question bank import screen and enable the
+category settings from the file to preserve its hierarchy.
 
 ## 6. Error and retry behavior
 

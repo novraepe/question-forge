@@ -127,12 +127,20 @@ take `question_id` and the selected task.
 
 ### Export
 
-  Method   Route                                       Purpose
-  -------- ------------------------------------------- ---------------------
-  POST     `/organizations/{org}/exports/moodle-xml`   Create export job
-  GET      `/exports/{job}`                            Export status
-  GET      `/exports/{job}/download`                   Authorized download
-  GET      `/organizations/{org}/exports`              Export history
+Routes are scoped to `/organizations/{organization}/exports`.
+
+| Method | Path under the exports prefix | Purpose |
+| --- | --- | --- |
+| GET | `/` | Own export history and category selection |
+| POST | `/moodle-xml` | Start an export and redirect to the status page |
+| GET | `/{exportJob}` | Poll progress and see field-level diagnostics |
+| GET | `/{exportJob}/download` | Download the private XML while access and retention permit |
+
+The POST takes `mode=selection` with `question_ids`, `mode=category` with
+`category_id`, or `mode=filter` with the Bank Soal `filters` object.
+Category exports include descendants. A filtered export includes all
+matching pages. The selected question IDs and their versions are
+recorded when a job is queued.
 
 ## 3. Asynchronous job response
 

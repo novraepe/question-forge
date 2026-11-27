@@ -76,6 +76,12 @@ class Organization extends Model
         return $this->hasMany(AiJob::class);
     }
 
+    /** @return HasMany<ExportJob, $this> */
+    public function exportJobs(): HasMany
+    {
+        return $this->hasMany(ExportJob::class);
+    }
+
     public function requiresQuestionReview(): bool
     {
         return ($this->settings['review_required'] ?? true) !== false;
