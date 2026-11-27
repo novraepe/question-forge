@@ -246,24 +246,22 @@ requires an active Teacher membership in the question's organization.
 
 ## `ai_jobs`
 
-  Field                     Type               Notes
-  ------------------------- ------------------ ------------------------------------
-  id                        UUID/ULID          PK
-  organization_id           FK                 
-  user_id                   FK                 Requester
-  question_id               FK nullable        Related question
-  provider                  varchar            Provider key
-  model                     varchar            Model identifier
-  task_type                 varchar            generation/extraction/etc.
-  input_payload             json nullable      Redacted/minimized
-  output_payload            json nullable      Subject to retention policy
-  status                    varchar            queued/processing/completed/failed
-  input_tokens              integer nullable   
-  output_tokens             integer nullable   
-  latency_ms                integer nullable   
-  error_code                varchar nullable   
-  error_message             text nullable      Sanitized
-  created_at / updated_at   timestamps         
+| Field | Type | Notes |
+| --- | --- | --- |
+| id | ULID | Primary key |
+| organization_id | FK | Owning organization |
+| user_id | FK nullable | Requester |
+| question_id | FK nullable | Source question |
+| source_version | integer nullable | Source version used for the request |
+| idempotency_key | UUID | Unique for the organization and requester |
+| provider, model | varchar | Provider and model used |
+| prompt_version, task | varchar | Prompt revision and requested operation |
+| input_payload, output_payload | encrypted text nullable | Serialized payloads subject to retention |
+| accepted | JSON nullable | Candidate index to saved draft ID |
+| status | varchar | queued, processing, completed, failed, cancelled, or expired |
+| input_tokens, output_tokens, latency_ms | integer nullable | Provider usage and response time |
+| error_code, error_message | varchar nullable | Sanitized diagnostics |
+| finished_at, created_at, updated_at | timestamps | Used for quotas and payload retention |
 
 ## `review_tasks`
 

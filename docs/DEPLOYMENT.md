@@ -42,10 +42,13 @@ SESSION_DRIVER=database
 FILESYSTEM_DISK=local
 QUESTION_MEDIA_DISK=local
 
-AI_DEFAULT_PROVIDER=openai_compatible
+AI_DEFAULT_PROVIDER=openai
 AI_DEFAULT_MODEL=
 AI_API_BASE_URL=
 AI_API_KEY=
+AI_DAILY_ORGANIZATION_JOBS=50
+AI_DAILY_USER_JOBS=15
+AI_PAYLOAD_RETENTION_DAYS=30
 
 DOCUMENT_IMPORT_DISK=local
 DOCUMENT_MAX_UPLOAD_MB=25
@@ -120,14 +123,36 @@ extensions on both the web server and worker. Enable PCNTL for worker
 timeouts. Point both processes at the same private storage. For the
 default 25 MiB document limit, set PHP's `upload_max_filesize` to at least
 `25M`, `post_max_size` to at least `30M`, and the reverse proxy's request
-body limit to at least 30 MiB. Local `composer dev` listens to `default`
-and `imports` automatically.
+body limit to at least 30 MiB. Local `composer dev` listens to `default`,
+`imports`, and `ai` automatically.
 
 Set the three `DOCUMENT_IMPORT_AI_*` values to enable an HTTPS endpoint
 that supports structured Chat Completions. Organization permission and
 upload consent are also required. Source retention is operationally
 managed in Sprint 4. Keep any image paths referenced by question media
 when pruning import storage.
+
+### AI assistant configuration
+
+Set `AI_DEFAULT_PROVIDER` to `openai`, `anthropic`, or
+`openai_compatible`. Set `AI_DEFAULT_MODEL` and inject `AI_API_KEY` on
+the server. For an OpenAI-compatible provider, set `AI_API_BASE_URL`
+to its HTTPS base including any version prefix, such as
+`https://provider.example/v1`. The adapter appends `/chat/completions`.
+Use a model that supports structured JSON Schema responses.
+
+Check the configuration locally and optionally send a small synthetic
+connectivity request with `--live`.
+
+```bash
+php artisan questionforge:ai:check --no-interaction
+php artisan questionforge:ai:check --live --no-interaction
+```
+
+Refresh cached configuration and restart workers after changing provider
+settings. The application scheduler runs `questionforge:ai:prune` daily.
+Keep `APP_KEY` available to both the web and worker processes for decrypting
+stored AI payloads.
 
 ## 6. Backups
 

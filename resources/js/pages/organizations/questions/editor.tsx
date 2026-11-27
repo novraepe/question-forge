@@ -19,6 +19,11 @@ import {
 } from '@/components/questions/rich-text-editor';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { show as showAiJob } from '@/routes/organizations/ai';
+import {
+    preview as previewAiCandidate,
+    store as storeAiCandidate,
+} from '@/routes/organizations/ai/candidates';
 import { show as showImport } from '@/routes/organizations/imports';
 import {
     preview as previewImportItem,
@@ -53,6 +58,11 @@ type Props = {
     question: QuestionDraft | null;
     subjects: Option[];
     categories: Option[];
+    aiCandidate?: {
+        jobId: string;
+        index: number;
+        warnings: string[];
+    };
     importItem?: {
         id: string;
         batchId: string;
@@ -127,12 +137,19 @@ export default function QuestionEditor(props: Props) {
         organization.id,
         props.question?.id,
         props.question?.version,
+        props.aiCandidate?.index,
     ].join('/');
 
     return <EditorForm key={key} {...props} />;
 }
 
-function EditorForm({ question, subjects, categories, importItem }: Props) {
+function EditorForm({
+    question,
+    subjects,
+    categories,
+    importItem,
+    aiCandidate,
+}: Props) {
     const organization = useOrganization();
     const form = useForm<QuestionInput>(initialInput(question));
     const [answerKeys, setAnswerKeys] = useState(() =>
@@ -152,6 +169,38 @@ function EditorForm({ question, subjects, categories, importItem }: Props) {
     const importArgs: [string, string, string] | null = importItem
         ? [organization.id, importItem.batchId, importItem.id]
         : null;
+    const reviewingCandidate =
+        importItem !== undefined || aiCandidate !== undefined;
+    let saveAction = question
+        ? update([organization.id, question.id])
+        : store(organization.id);
+    let previewAction = question
+        ? previewEdit([organization.id, question.id])
+        : preview(organization.id);
+    let backAction = index(organization.id);
+    let backLabel = 'Bank soal';
+    let title = question ? 'Ubah draf soal' : 'Buat soal';
+
+    if (importArgs && importItem) {
+        saveAction = updateImportItem(importArgs);
+        previewAction = previewImportItem(importArgs);
+        backAction = showImport([organization.id, importItem.batchId]);
+        backLabel = 'Kembali ke impor';
+        title = 'Koreksi soal ' + importItem.sourceOrder;
+    }
+
+    if (aiCandidate) {
+        const candidateArgs: [string, string, number] = [
+            organization.id,
+            aiCandidate.jobId,
+            aiCandidate.index,
+        ];
+        saveAction = storeAiCandidate(candidateArgs);
+        previewAction = previewAiCandidate(candidateArgs);
+        backAction = showAiJob([organization.id, aiCandidate.jobId]);
+        backLabel = 'Kembali ke hasil AI';
+        title = 'Tinjau kandidat AI';
+    }
 
     function changeType(type: QuestionType) {
         const sameOptions =
@@ -169,7 +218,7 @@ function EditorForm({ question, subjects, categories, importItem }: Props) {
                             : '0',
               }))
             : defaultAnswers(type);
-        if (importItem && isMultipleChoice(type)) {
+        if (reviewingCandidate && isMultipleChoice(type)) {
             answers = answers.map((answer) => ({ ...answer, fraction: '' }));
         }
 
@@ -184,7 +233,7 @@ function EditorForm({ question, subjects, categories, importItem }: Props) {
             config: {
                 ...current.config,
                 correct_answer:
-                    importItem && type === 'true_false'
+                    reviewingCandidate && type === 'true_false'
                         ? null
                         : current.config.correct_answer,
             },
@@ -255,14 +304,7 @@ function EditorForm({ question, subjects, categories, importItem }: Props) {
         }
         previewRequest.clearErrors();
         setPreviewFailure(undefined);
-        form.submit(
-            importArgs
-                ? updateImportItem(importArgs)
-                : question
-                  ? update([organization.id, question.id])
-                  : store(organization.id),
-            { preserveScroll: true },
-        );
+        form.submit(saveAction, { preserveScroll: true });
     }
 
     async function showPreview() {
@@ -273,18 +315,11 @@ function EditorForm({ question, subjects, categories, importItem }: Props) {
 
         try {
             setPreviewData(
-                await previewRequest.submit(
-                    importArgs
-                        ? previewImportItem(importArgs)
-                        : question
-                          ? previewEdit([organization.id, question.id])
-                          : preview(organization.id),
-                    {
-                        onError: () => {
-                            validationFailed = true;
-                        },
+                await previewRequest.submit(previewAction, {
+                    onError: () => {
+                        validationFailed = true;
                     },
-                ),
+                }),
             );
         } catch {
             if (!validationFailed) {
@@ -295,31 +330,15 @@ function EditorForm({ question, subjects, categories, importItem }: Props) {
 
     return (
         <OrganizationPage
-            title={
-                importItem
-                    ? 'Koreksi soal ' + importItem.sourceOrder
-                    : question
-                      ? 'Ubah draf soal'
-                      : 'Buat soal'
-            }
+            title={title}
             action={
                 <div className="flex flex-wrap gap-2">
                     <Button variant="outline" asChild>
-                        <Link
-                            href={
-                                importItem
-                                    ? showImport([
-                                          organization.id,
-                                          importItem.batchId,
-                                      ])
-                                    : index(organization.id)
-                            }
-                        >
-                            <ArrowLeft aria-hidden />{' '}
-                            {importItem ? 'Kembali ke impor' : 'Bank soal'}
+                        <Link href={backAction}>
+                            <ArrowLeft aria-hidden /> {backLabel}
                         </Link>
                     </Button>
-                    {question && !importItem && (
+                    {question && !reviewingCandidate && (
                         <Button variant="outline" asChild>
                             <Link href={show([organization.id, question.id])}>
                                 Lihat soal
@@ -329,6 +348,21 @@ function EditorForm({ question, subjects, categories, importItem }: Props) {
                 </div>
             }
         >
+            {aiCandidate && (
+                <section className="space-y-2 rounded-xl border p-4 text-sm">
+                    <p>
+                        Periksa isi, kunci, dan nilai sebelum menyimpan kandidat
+                        sebagai draf baru.
+                    </p>
+                    {aiCandidate.warnings.length > 0 && (
+                        <ul className="list-disc space-y-1 ps-5 break-words text-muted-foreground">
+                            {aiCandidate.warnings.map((message) => (
+                                <li key={message}>{message}</li>
+                            ))}
+                        </ul>
+                    )}
+                </section>
+            )}
             {importItem && (
                 <details open className="rounded-xl border p-4">
                     <summary className="cursor-pointer font-medium">

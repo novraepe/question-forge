@@ -58,11 +58,11 @@ Inputs: - Subject and grade. - Topic. - Learning objectives. - Type. -
 Bloom level. - Difficulty. - Quantity. - Language. - Optional reference
 material. - Additional constraints.
 
-Flow: 1. Validate user permission and quota. 2. Create AI job. 3. Queue
-provider call. 4. Normalize provider response. 5. Validate JSON Schema.
-6. Validate question business rules. 7. Save generated candidates as
-preview/draft candidates. 8. Teacher edits and accepts. 9. Persist
-accepted questions.
+The teacher opens **Asisten AI** to generate questions or starts from a
+question detail page to get targeted suggestions. The request consumes
+quota and queues work. The assistant page polls for a result. Generated
+or suggested content opens in the question editor for corrections and
+explicit saving as a new draft. Analysis findings stay on the job page.
 
 ## 4. Review workflow
 

@@ -9,3 +9,5 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('questionforge:media:prune')->hourly()->withoutOverlapping();
+
+Schedule::command('questionforge:ai:prune')->daily()->withoutOverlapping();

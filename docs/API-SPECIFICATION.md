@@ -103,14 +103,20 @@ Corrections and confirmations include the current item version.
 
 ### AI
 
-  Method   Route                                Purpose
-  -------- ------------------------------------ -----------------------
-  POST     `/organizations/{org}/ai/generate`   Create generation job
-  POST     `/organizations/{org}/ai/analyze`    Create analysis job
-  POST     `/organizations/{org}/ai/rewrite`    Create rewrite job
-  GET      `/ai/jobs/{job}`                     Job status/result
-  POST     `/ai/jobs/{job}/cancel`              Cancel if supported
-  GET      `/organizations/{org}/ai/usage`      Usage summary
+Routes are scoped to `/organizations/{organization}/ai`. The job form
+requires an `idempotency_key` UUID and teacher consent. Generation takes
+a type, count, subject, and topic. The five source-question operations
+take `question_id` and the selected task.
+
+| Method | Path under the AI prefix | Purpose |
+| --- | --- | --- |
+| GET | `/` | Assistant form, usage, and own job history |
+| POST | `/jobs` | Create a job and redirect to the status page |
+| GET | `/jobs/{aiJob}` | Poll job status and review candidates or findings |
+| POST | `/jobs/{aiJob}/cancel` | Cancel a queued or processing job |
+| GET | `/jobs/{aiJob}/candidates/{candidate}/edit` | Open a candidate in the editor |
+| POST | `/jobs/{aiJob}/candidates/{candidate}/preview` | Validate and render the edited payload |
+| POST | `/jobs/{aiJob}/candidates/{candidate}` | Save a reviewed candidate as a new draft |
 
 ### Review
 

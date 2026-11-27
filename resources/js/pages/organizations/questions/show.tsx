@@ -1,5 +1,5 @@
 import { Form, Link, useForm, useHttp } from '@inertiajs/react';
-import { ArrowLeft, Copy, Pencil } from 'lucide-react';
+import { ArrowLeft, Copy, Pencil, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import InputError from '@/components/input-error';
@@ -18,6 +18,7 @@ import {
 } from '@/components/questions/question-preview';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { index as aiAssistant } from '@/routes/organizations/ai';
 import {
     action,
     duplicate,
@@ -137,6 +138,17 @@ function QuestionDetailContent({
                             <ArrowLeft aria-hidden /> Bank soal
                         </Link>
                     </Button>
+                    {organization.canAuthor && (
+                        <Button variant="outline" asChild>
+                            <Link
+                                href={aiAssistant(organization.id, {
+                                    query: { question: question.id },
+                                })}
+                            >
+                                <Sparkles aria-hidden /> Asisten AI
+                            </Link>
+                        </Button>
+                    )}
                     {canEdit && (
                         <Button asChild>
                             <Link href={edit(key)}>

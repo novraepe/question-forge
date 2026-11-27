@@ -9,6 +9,7 @@ import {
     FileUp,
     FolderTree,
     LayoutGrid,
+    Sparkles,
     Users,
 } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
@@ -26,6 +27,7 @@ import {
 import { dashboard } from '@/routes';
 import { show } from '@/routes/organizations';
 import { index as academicYears } from '@/routes/organizations/academic-years';
+import { index as aiAssistant } from '@/routes/organizations/ai';
 import { index as categories } from '@/routes/organizations/categories';
 import { index as memberships } from '@/routes/organizations/memberships';
 import { index as imports } from '@/routes/organizations/imports';
@@ -62,11 +64,10 @@ export function AppSidebar() {
         });
 
         if (canAuthor) {
-            mainNavItems.push({
-                title: 'Impor dokumen',
-                href: imports(id),
-                icon: FileUp,
-            });
+            mainNavItems.push(
+                { title: 'Impor dokumen', href: imports(id), icon: FileUp },
+                { title: 'Asisten AI', href: aiAssistant(id), icon: Sparkles },
+            );
         }
 
         if (canReview) {

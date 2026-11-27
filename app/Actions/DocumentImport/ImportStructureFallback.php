@@ -2,10 +2,10 @@
 
 namespace App\Actions\DocumentImport;
 
+use App\Actions\Ai\Providers\ChatCompletionsProvider;
+use App\Actions\Ai\Providers\ProviderFailure;
 use App\Models\ImportBatch;
 use App\Models\QuestionType;
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use JsonException;
 
@@ -41,32 +41,24 @@ PROMPT;
         }
 
         try {
-            $response = Http::withToken($key)->acceptJson()->withoutRedirecting()->connectTimeout(3)->timeout(15)
-                ->post($url, [
-                    'model' => $model,
-                    'max_completion_tokens' => 3000,
-                    'messages' => [
-                        ['role' => 'system', 'content' => self::Prompt],
-                        ['role' => 'user', 'content' => json_encode($snippets, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)],
-                    ],
-                    'response_format' => [
-                        'type' => 'json_schema',
-                        'json_schema' => ['name' => 'question_ranges_v1', 'strict' => true, 'schema' => $this->schema()],
-                    ],
-                ]);
+            $result = (new ChatCompletionsProvider($url, $key, $model, timeout: 15))->complete(
+                'question_ranges_v1',
+                self::Prompt,
+                json_encode($snippets, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                $this->schema(),
+                3000,
+            );
 
             Log::info('document_import.structure_suggestion', [
                 'batch_id' => $batch->id, 'organization_id' => $batch->organization_id, 'model' => $model,
-                'http_status' => $response->status(), 'input_tokens' => $response->json('usage.prompt_tokens'),
-                'output_tokens' => $response->json('usage.completion_tokens'), 'duration_ms' => (int) (($response->handlerStats()['total_time'] ?? 0) * 1000),
+                'input_tokens' => $result->inputTokens, 'output_tokens' => $result->outputTokens, 'duration_ms' => $result->latencyMs,
             ]);
 
-            $content = $response->successful() ? $response->json('choices.0.message.content') : null;
-            if (! is_string($content) || strlen($content) > 32_768) {
+            if (strlen($result->text) > 32_768) {
                 return [];
             }
-            $ranges = json_decode($content, true, 10, JSON_THROW_ON_ERROR)['ranges'] ?? null;
-        } catch (ConnectionException|JsonException) {
+            $ranges = json_decode($result->text, true, 10, JSON_THROW_ON_ERROR)['ranges'] ?? null;
+        } catch (ProviderFailure|JsonException) {
             return [];
         }
 

@@ -2,6 +2,7 @@
 
 namespace App\Actions\DocumentImport;
 
+use App\Actions\QuestionEditor\MapQuestionImages;
 use App\Actions\QuestionEditor\PrepareQuestion;
 use App\Actions\QuestionEditor\QuestionDraftRules;
 use App\Models\ImportBatch;
@@ -12,7 +13,7 @@ use Illuminate\Validation\ValidationException;
 
 class ImportDrafts
 {
-    public function __construct(private QuestionDraftRules $rules, private PrepareQuestion $prepare) {}
+    public function __construct(private QuestionDraftRules $rules, private PrepareQuestion $prepare, private MapQuestionImages $images) {}
 
     /** @param array<string, mixed> $payload
      * @return array{attributes: array<string, mixed>, answers: list<array<string, mixed>>, mediaIds: list<string>}
@@ -61,23 +62,7 @@ class ImportDrafts
      */
     public function replaceImages(array $values, array $replacements, bool $replaceIds = false): array
     {
-        if (($values['type'] ?? null) === 'image') {
-            $id = data_get($values, 'attrs.mediaId');
-
-            if (is_string($id) && isset($replacements[$id])) {
-                $values['attrs'][$replaceIds ? 'mediaId' : 'src'] = $replacements[$id];
-            }
-
-            return $values;
-        }
-
-        foreach ($values as $key => $value) {
-            if (is_array($value)) {
-                $values[$key] = $this->replaceImages($value, $replacements, $replaceIds);
-            }
-        }
-
-        return $values;
+        return $this->images->handle($values, $replacements, $replaceIds ? 'mediaId' : 'src');
     }
 
     /** @param array<string, mixed> $payload

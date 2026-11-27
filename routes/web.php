@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Organizations\AcademicYearController;
+use App\Http\Controllers\Organizations\AiCandidateController;
+use App\Http\Controllers\Organizations\AiJobController;
 use App\Http\Controllers\Organizations\DocumentImportController;
 use App\Http\Controllers\Organizations\OrganizationController;
 use App\Http\Controllers\Organizations\OrganizationMemberController;
@@ -46,6 +48,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::patch('{import}/items/{item}', [DocumentImportController::class, 'update'])->name('items.update');
                 Route::post('{import}/items/{item}/preview', [DocumentImportController::class, 'preview'])->name('items.preview');
                 Route::post('{import}/items/{item}/reject', [DocumentImportController::class, 'reject'])->name('items.reject');
+            });
+
+            Route::prefix('ai')->name('ai.')->group(function (): void {
+                Route::get('/', [AiJobController::class, 'index'])->name('index');
+                Route::post('/jobs', [AiJobController::class, 'store'])->middleware('throttle:12,1')->name('store');
+                Route::get('/jobs/{aiJob}', [AiJobController::class, 'show'])->name('show');
+                Route::post('/jobs/{aiJob}/cancel', [AiJobController::class, 'cancel'])->name('cancel');
+                Route::get('/jobs/{aiJob}/candidates/{candidate}/edit', [AiCandidateController::class, 'edit'])->whereNumber('candidate')->name('candidates.edit');
+                Route::post('/jobs/{aiJob}/candidates/{candidate}/preview', [AiCandidateController::class, 'preview'])->whereNumber('candidate')->name('candidates.preview');
+                Route::post('/jobs/{aiJob}/candidates/{candidate}', [AiCandidateController::class, 'store'])->whereNumber('candidate')->name('candidates.store');
             });
 
             Route::get('questions', [QuestionBankController::class, 'index'])->name('questions.index');

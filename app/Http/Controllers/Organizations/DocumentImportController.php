@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Organizations;
 use App\Actions\DocumentImport\ImportDrafts;
 use App\Actions\DocumentImport\ManageDocumentImports;
 use App\Actions\DocumentImport\ParseDocument;
+use App\Actions\QuestionEditor\InitialQuestionDraft;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Organizations\ConfirmImportRequest;
 use App\Http\Requests\Organizations\SaveImportItemRequest;
@@ -63,7 +64,7 @@ class DocumentImportController extends Controller
         ]);
     }
 
-    public function edit(Request $request, Organization $organization, ImportBatch $import, ImportItem $item): Response|RedirectResponse
+    public function edit(Request $request, Organization $organization, ImportBatch $import, ImportItem $item, InitialQuestionDraft $draft): Response|RedirectResponse
     {
         Gate::authorize('view', $import);
         abort_unless($import->status === 'preview_ready' && ! in_array($item->status, ['confirmed', 'rejected'], true), 404);
@@ -75,7 +76,7 @@ class DocumentImportController extends Controller
             return to_route('organizations.imports.show', [$organization, $import]);
         }
 
-        $initial = $this->initialPayload($payload, $type);
+        $initial = $draft->handle($payload, $type);
 
         return Inertia::render('organizations/questions/editor', [
             'question' => [...$initial, 'id' => $item->id, 'version' => $item->version],
@@ -180,39 +181,5 @@ class DocumentImportController extends Controller
             'feedback' => mb_substr($parser->plain($payload['general_feedback_json'] ?? ['type' => 'doc']), 0, 500),
             'answers' => $answers,
         ];
-    }
-
-    /** @param array<string, mixed> $payload
-     * @return array<string, mixed>
-     */
-    private function initialPayload(array $payload, QuestionType $type): array
-    {
-        $answers = $payload['answers'] ?? [];
-        $config = $payload['config'] ?? [];
-        $requiredCount = match ($type) {
-            QuestionType::MultipleChoiceMultiple, QuestionType::MultipleChoiceSingle, QuestionType::TrueFalse => 2,
-            QuestionType::ShortAnswer => 1,
-            QuestionType::Essay => 0,
-        };
-
-        if ($type === QuestionType::TrueFalse && ! array_key_exists('correct_answer', $config)) {
-            $config['correct_answer'] = null;
-        }
-
-        if ($type === QuestionType::Essay) {
-            $answers = [];
-        }
-
-        $answers = array_pad($answers, $requiredCount, []);
-        $payload['answers'] = array_map(fn (array $answer): array => [
-            'answer_json' => $answer['answer_json'] ?? null,
-            'answer_text' => $answer['answer_text'] ?? '',
-            'feedback_json' => $answer['feedback_json'] ?? null,
-            'fraction' => (string) ($answer['fraction'] ?? ($type === QuestionType::ShortAnswer ? '100' : '')),
-        ], $answers);
-        $payload['question_type'] = $type->value;
-        $payload['config'] = (object) $config;
-
-        return $payload;
     }
 }

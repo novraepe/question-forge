@@ -70,6 +70,12 @@ class Organization extends Model
         return $this->hasMany(ImportBatch::class);
     }
 
+    /** @return HasMany<AiJob, $this> */
+    public function aiJobs(): HasMany
+    {
+        return $this->hasMany(AiJob::class);
+    }
+
     public function requiresQuestionReview(): bool
     {
         return ($this->settings['review_required'] ?? true) !== false;

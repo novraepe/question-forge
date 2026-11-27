@@ -11,23 +11,17 @@ approval.
 
 ## 2. Provider abstraction
 
-Define an internal contract similar to:
+`AiProvider::complete()` accepts a versioned prompt, a bounded text
+input, a JSON Schema, and a completion-token limit. The provider returns
+structured text, optional input/output token counts, and request latency.
+OpenAI and OpenAI-compatible endpoints use Chat Completions. Anthropic
+uses Messages. Each configured model must support strict structured
+output. The worker validates provider output locally before mapping it to
+a candidate or report.
 
-``` php
-interface AIProviderInterface
-{
-    public function generateQuestions(GenerateQuestionsInput $input): AIResult;
-    public function extractQuestions(ExtractQuestionsInput $input): AIResult;
-    public function analyzeQuestion(AnalyzeQuestionInput $input): AIResult;
-    public function rewriteQuestion(RewriteQuestionInput $input): AIResult;
-}
-```
-
-Provider adapters: - OpenAI. - Anthropic. - OpenAI-compatible endpoint.
-
-Use capability flags because providers may differ in structured output,
-image input, token limits, and tool support. Do not leak vendor response
-objects into domain code.
+Document extraction uses the Chat Completions adapter with its existing
+`DOCUMENT_IMPORT_AI_*` settings and its own range/evidence validation.
+The assistant uses the separate `AI_*` settings.
 
 ## 3. Structured output contract
 
@@ -70,8 +64,20 @@ A generated question candidate should normalize to a shape such as:
 }
 ```
 
-This is an application-level example, not Moodle XML. Define a formal
-JSON Schema in code and version it.
+This is an application-level example. The actual schemas are in
+`AiOutput` and the prompts are versioned in `AiPrompt`. Generated
+drafts use the requested question type. Missing grades or keys stay
+unfilled and must be supplied by the teacher. The question editor applies
+the regular rich text, media, and grading rules on preview and save.
+
+From an existing question, the assistant can suggest incorrect options,
+feedback, revised wording or difficulty, and a Bloom classification.
+Each suggestion uses the source version recorded when the teacher
+submitted the request. The teacher can edit and save it as a new draft.
+A quality analysis produces a report without editing the question.
+Similarity is a local word-overlap score over up to 250 recently updated
+visible questions of the same type. The report shows at most three
+matches at or above 80 percent.
 
 ## 4. Extraction-specific contract
 
@@ -118,26 +124,34 @@ rules.
 
 ## 8. Reliability and cost controls
 
--   Run provider calls asynchronously.
--   Set per-provider timeout and bounded retries.
--   Apply user/organization rate limits and quotas.
--   Record provider, model, task, token usage, latency, status, and
-    sanitized error.
--   Do not log API keys or full sensitive prompts.
--   Allow provider/model configuration through secure server-side
-    settings.
--   Add cancellation where feasible.
--   Prevent duplicate generation on retried jobs with idempotency keys.
+The database worker handles jobs on the `ai` queue. A provider request
+has a 4-second connect timeout, a 35-second total timeout, and a 5,000
+completion-token limit. The worker retries transient errors twice, with
+delays of 5 and 15 seconds. Schema errors, configuration errors, and
+authentication failures are terminal.
+
+One form submission has an idempotency key. A duplicate submission
+returns the existing job, and saving a candidate twice returns the
+same draft. The organization lock serializes quota reservations.
+The defaults allow 50 submissions per organization and 15 per member
+of an organization per day in the application's time zone. Failed and
+cancelled submissions count toward the daily limit. Provider-reported
+token counts and latency are recorded when available. Cancellation
+skips queued work or discards results from a call already in flight.
 
 ## 9. Privacy and retention
 
--   Minimize content sent to AI.
--   Do not send student personal data.
--   Make provider/data-processing configuration explicit to
-    administrators.
--   Define retention for input/output payloads.
--   Redact secrets and unnecessary personal data.
--   Never expose provider credentials to the browser.
+A teacher confirms that the submitted text contains no student
+personal data. The worker sends bounded plain text, masking common email
+and phone patterns. Private images and file contents remain in the
+application. API keys stay in server configuration and provider
+errors are replaced with sanitized messages. Logs hold job metadata,
+status, and usage totals.
+
+Inputs and outputs are encrypted at rest and removed after 30 days by
+default. Job metadata, token counts, and draft references are retained.
+A job is visible only to its requester while they retain authoring and,
+where applicable, source question access.
 
 ## 10. Evaluation
 
