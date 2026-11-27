@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonImmutable;
 use Database\Factories\ImportBatchFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
@@ -13,11 +14,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * @property array<string, array{path: string, mime: string, size: int, checksum: string, name: string}>|null $assets
  * @property list<string>|null $warnings
+ * @property CarbonImmutable|null $purged_at
  */
 #[Fillable([
     'uploaded_by', 'disk', 'file_path', 'original_filename', 'file_type', 'status', 'generation',
     'ai_allowed', 'parser_version', 'template_version', 'total_questions', 'parsed_questions',
-    'failed_questions', 'assets', 'warnings', 'error_summary',
+    'failed_questions', 'assets', 'warnings', 'error_summary', 'purged_at',
 ])]
 class ImportBatch extends Model
 {
@@ -27,7 +29,7 @@ class ImportBatch extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['assets' => 'array', 'warnings' => 'array', 'ai_allowed' => 'boolean', 'generation' => 'integer'];
+        return ['assets' => 'array', 'warnings' => 'array', 'ai_allowed' => 'boolean', 'generation' => 'integer', 'purged_at' => 'immutable_datetime'];
     }
 
     /** @return BelongsTo<Organization, $this> */

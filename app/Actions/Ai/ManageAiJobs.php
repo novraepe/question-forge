@@ -4,6 +4,7 @@ namespace App\Actions\Ai;
 
 use App\Actions\Ai\Providers\AiProviders;
 use App\Jobs\ProcessAiJob;
+use App\Jobs\QueueConnection;
 use App\Models\AiJob;
 use App\Models\AiTask;
 use App\Models\Organization;
@@ -25,8 +26,7 @@ class ManageAiJobs
     /** @param array<string, mixed> $input */
     public function start(Organization $organization, User $actor, array $input): AiJob
     {
-        $atomicQueue = config('queue.default') === 'database'
-            && (config('queue.connections.database.connection') ?? config('database.default')) === config('database.default');
+        $atomicQueue = QueueConnection::sharesApplicationTransaction();
         [$job, $dispatch] = DB::transaction(function () use ($organization, $actor, $input, $atomicQueue): array {
             $scope = Organization::query()->lockForUpdate()->findOrFail($organization->id);
             Gate::forUser($actor)->authorize('create', [Question::class, $scope]);

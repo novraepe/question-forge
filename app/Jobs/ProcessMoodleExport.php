@@ -8,6 +8,7 @@ use App\Models\ExportJob;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class ProcessMoodleExport implements ShouldQueue
@@ -42,20 +43,24 @@ class ProcessMoodleExport implements ShouldQueue
         try {
             $runner->handle($this->exportJobId);
         } catch (ExportValidationFailure $error) {
-            $this->markFailed($error->issues);
+            $this->markFailed('preflight', $error->issues);
         }
     }
 
     public function failed(?Throwable $error): void
     {
-        $this->markFailed([ExportValidationFailure::issue('export', 'Ekspor gagal setelah diproses oleh worker. Buat ekspor baru.')]);
+        $this->markFailed('job_failed', [ExportValidationFailure::issue('export', 'Ekspor gagal setelah diproses oleh worker. Buat ekspor baru.')]);
     }
 
     /** @param list<array{question_id: string|null, name: string|null, field: string, message: string}> $issues */
-    private function markFailed(array $issues): void
+    private function markFailed(string $reason, array $issues): void
     {
-        ExportJob::query()->whereKey($this->exportJobId)->whereIn('status', ['queued', 'processing'])->update([
+        $updated = ExportJob::query()->whereKey($this->exportJobId)->whereIn('status', ['queued', 'processing'])->update([
             'status' => 'failed', 'errors' => json_encode($issues, JSON_THROW_ON_ERROR),
         ]);
+
+        if ($updated === 1) {
+            Log::warning('moodle_export.failure', ['job_id' => $this->exportJobId, 'status' => 'failed', 'reason' => $reason]);
+        }
     }
 }

@@ -7,6 +7,7 @@ use App\Models\Question;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -22,6 +23,7 @@ class RunDocumentImport
 
     public function handle(string $id, int $generation): void
     {
+        $started = hrtime(true);
         $batch = DB::transaction(function () use ($id, $generation): ?ImportBatch {
             $record = ImportBatch::query()->lockForUpdate()->find($id);
 
@@ -123,7 +125,7 @@ class RunDocumentImport
                 }
 
                 try {
-                    $payload = $this->drafts->payload($this->drafts->prepare($batch, $actor, $payload));
+                    $payload = $this->drafts->payload($this->drafts->prepare($batch, $actor, $payload, $urls));
                 } catch (ValidationException $exception) {
                     foreach ($exception->errors() as $field => $messages) {
                         $errors[$field] = $messages[0];
@@ -154,6 +156,14 @@ class RunDocumentImport
 
                 return true;
             }, attempts: 3);
+
+            if ($published) {
+                Log::info('document_import.completed', [
+                    'batch_id' => $id, 'organization_id' => $batch->organization_id, 'user_id' => $actor->id,
+                    'status' => 'preview_ready', 'duration_ms' => (int) ((hrtime(true) - $started) / 1_000_000),
+                    'items' => count($candidates), 'valid_items' => $valid, 'source_bytes' => $copied,
+                ]);
+            }
         } finally {
             fclose($source);
             fclose($temporary);

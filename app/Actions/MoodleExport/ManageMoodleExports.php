@@ -2,8 +2,10 @@
 
 namespace App\Actions\MoodleExport;
 
+use App\Actions\PrivateStorage;
 use App\Actions\QuestionBank\QuestionBankFilters;
 use App\Jobs\ProcessMoodleExport;
+use App\Jobs\QueueConnection;
 use App\Models\ExportJob;
 use App\Models\Organization;
 use App\Models\Question;
@@ -26,8 +28,7 @@ class ManageMoodleExports
     /** @param array<string, mixed> $input */
     public function start(Organization $organization, User $user, array $input): ExportJob
     {
-        $atomicQueue = config('queue.default') === 'database'
-            && (config('queue.connections.database.connection') ?? config('database.default')) === config('database.default');
+        $atomicQueue = QueueConnection::sharesApplicationTransaction();
 
         $job = DB::transaction(function () use ($organization, $user, $input, $atomicQueue): ExportJob {
             $scope = Organization::query()->lockForUpdate()->findOrFail($organization->id);
@@ -57,8 +58,8 @@ class ManageMoodleExports
                 throw ValidationException::withMessages(['export' => 'Ekspor memuat maksimal '.self::MaxQuestions.' soal. Persempit pilihan.']);
             }
 
-            $disk = config('moodle-export.disk');
-            if (! is_string($disk) || $disk === '' || $disk === 'public' || config('filesystems.disks.'.$disk.'.visibility') === 'public') {
+            $disk = PrivateStorage::diskName(config('moodle-export.disk'));
+            if ($disk === null) {
                 throw ValidationException::withMessages(['export' => 'Penyimpanan privat ekspor belum dikonfigurasi. Hubungi administrator.']);
             }
 

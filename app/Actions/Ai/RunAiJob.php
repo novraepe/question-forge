@@ -59,11 +59,11 @@ class RunAiJob
         AiJob::query()->whereKey($id)->whereIn('status', ['processing', 'cancelled'])->update($usage);
         $normalized = $this->candidates->normalize($job, $actor, $this->output->decode($result->text, $schema));
 
-        DB::transaction(function () use ($id, $actor, $normalized): void {
+        $status = DB::transaction(function () use ($id, $actor, $normalized): string {
             $record = AiJob::query()->lockForUpdate()->findOrFail($id);
 
             if ($record->status !== 'processing') {
-                return;
+                return $record->status;
             }
 
             if (! Gate::forUser($actor)->allows('view', $record)) {
@@ -71,10 +71,13 @@ class RunAiJob
             }
 
             $record->update(['output_payload' => $normalized, 'status' => 'completed', 'finished_at' => now()]);
+
+            return 'completed';
         });
 
         Log::info('ai_assistant.response', [
-            'job_id' => $id, 'organization_id' => $job->organization_id, 'provider' => $job->provider,
+            'job_id' => $id, 'organization_id' => $job->organization_id, 'user_id' => $actor->id,
+            'status' => $status, 'provider' => $job->provider,
             'task' => $job->task->value, 'model' => $job->model, ...$usage,
         ]);
     }

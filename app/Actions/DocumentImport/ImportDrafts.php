@@ -16,13 +16,14 @@ class ImportDrafts
     public function __construct(private QuestionDraftRules $rules, private PrepareQuestion $prepare, private MapQuestionImages $images) {}
 
     /** @param array<string, mixed> $payload
+     * @param  array<string, string>|null  $urls
      * @return array{attributes: array<string, mixed>, answers: list<array<string, mixed>>, mediaIds: list<string>}
      */
-    public function prepare(ImportBatch $batch, User $actor, array $payload): array
+    public function prepare(ImportBatch $batch, User $actor, array $payload, ?array $urls = null): array
     {
         $input = Validator::make($payload, $this->rules->for($batch->organization, $payload['question_type'] ?? null))->validate();
 
-        return $this->prepare->handle($batch->organization, $actor, $input, null, stagedUrls: $this->urls($batch));
+        return $this->prepare->handle($batch->organization, $actor, $input, null, stagedUrls: $urls ?? $this->urls($batch));
     }
 
     /** @param array{attributes: array<string, mixed>, answers: list<array<string, mixed>>, mediaIds: list<string>} $prepared

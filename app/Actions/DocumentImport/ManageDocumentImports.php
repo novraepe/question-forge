@@ -2,11 +2,14 @@
 
 namespace App\Actions\DocumentImport;
 
+use App\Actions\PrivateStorage;
 use App\Actions\QuestionEditor\SaveQuestion;
 use App\Jobs\ProcessDocumentImport;
+use App\Jobs\QueueConnection;
 use App\Models\ImportBatch;
 use App\Models\ImportItem;
 use App\Models\Organization;
+use App\Models\Question;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
@@ -19,11 +22,17 @@ use Throwable;
 
 class ManageDocumentImports
 {
+    private const string QueueUnavailable = 'Antrean impor tidak tersedia. Coba ulangi.';
+
     public function __construct(private ImportDrafts $drafts, private SaveQuestion $questions) {}
 
     public function start(Organization $organization, User $actor, UploadedFile $file, bool $allowAi): ImportBatch
     {
-        $diskName = (string) config('document-import.disk');
+        $diskName = PrivateStorage::diskName(config('document-import.disk'));
+        if ($diskName === null) {
+            throw ValidationException::withMessages(['document' => 'Penyimpanan privat impor belum dikonfigurasi. Hubungi administrator.']);
+        }
+
         $disk = Storage::disk($diskName);
         $format = strtolower($file->getClientOriginalExtension());
         $name = mb_substr(basename(str_replace('\\', '/', $file->getClientOriginalName())), 0, 255);
@@ -33,39 +42,63 @@ class ManageDocumentImports
             throw ValidationException::withMessages(['document' => 'Dokumen gagal disimpan. Coba lagi.']);
         }
 
+        $atomicQueue = QueueConnection::sharesApplicationTransaction();
+
         try {
-            $batch = $organization->imports()->create([
-                'uploaded_by' => $actor->id, 'disk' => $diskName, 'file_path' => $path, 'original_filename' => $name,
-                'file_type' => $format, 'status' => 'queued', 'generation' => 1,
-                'ai_allowed' => $allowAi && $organization->allowsImportAi(),
-                'parser_version' => ParseDocument::Version, 'template_version' => '1',
-            ]);
+            $batch = DB::transaction(function () use ($organization, $actor, $diskName, $path, $name, $format, $allowAi, $atomicQueue): ImportBatch {
+                $scope = Organization::query()->lockForUpdate()->findOrFail($organization->id);
+                Gate::forUser($actor)->authorize('create', [Question::class, $scope]);
+                $batch = $scope->imports()->create([
+                    'uploaded_by' => $actor->id, 'disk' => $diskName, 'file_path' => $path, 'original_filename' => $name,
+                    'file_type' => $format, 'status' => 'queued', 'generation' => 1,
+                    'ai_allowed' => $allowAi && $scope->allowsImportAi(),
+                    'parser_version' => ParseDocument::Version, 'template_version' => '1',
+                ]);
+
+                if ($atomicQueue) {
+                    $this->dispatchInTransaction($batch, 'document');
+                }
+
+                return $batch;
+            }, attempts: 3);
         } catch (Throwable $error) {
             $disk->delete($path);
 
             throw $error;
         }
 
-        $this->dispatch($batch);
+        if (! $atomicQueue) {
+            $this->dispatch($batch);
+        }
 
         return $batch;
     }
 
     public function retry(Organization $organization, ImportBatch $batch, User $actor): void
     {
-        $queued = DB::transaction(function () use ($organization, $batch, $actor): ImportBatch {
+        $atomicQueue = QueueConnection::sharesApplicationTransaction();
+        $queued = DB::transaction(function () use ($organization, $batch, $actor, $atomicQueue): ImportBatch {
             $locked = $this->lock($organization, $batch, $actor);
 
             if ($locked->status !== 'failed') {
                 throw ValidationException::withMessages(['import' => 'Hanya impor yang gagal dapat dicoba ulang.']);
             }
+            if ($locked->purged_at !== null) {
+                throw ValidationException::withMessages(['import' => 'Masa simpan dokumen sumber sudah berakhir. Unggah kembali dokumen.']);
+            }
 
             $locked->update(['status' => 'queued', 'generation' => $locked->generation + 1, 'error_summary' => null]);
+
+            if ($atomicQueue) {
+                $this->dispatchInTransaction($locked, 'import');
+            }
 
             return $locked;
         }, attempts: 3);
 
-        $this->dispatch($queued);
+        if (! $atomicQueue) {
+            $this->dispatch($queued);
+        }
     }
 
     public function cancel(Organization $organization, ImportBatch $batch, User $actor): void
@@ -197,7 +230,18 @@ class ManageDocumentImports
             report($error);
             ImportBatch::query()->whereKey($batch->id)->where('generation', $batch->generation)
                 ->whereIn('status', ['queued', 'processing'])
-                ->update(['status' => 'failed', 'error_summary' => 'Antrean impor tidak tersedia. Coba ulangi.']);
+                ->update(['status' => 'failed', 'error_summary' => self::QueueUnavailable]);
+        }
+    }
+
+    private function dispatchInTransaction(ImportBatch $batch, string $field): void
+    {
+        try {
+            Bus::dispatch((new ProcessDocumentImport($batch->id, $batch->generation))->beforeCommit());
+        } catch (Throwable $error) {
+            report($error);
+
+            throw ValidationException::withMessages([$field => self::QueueUnavailable]);
         }
     }
 }

@@ -111,3 +111,9 @@ distinct raster images. Each image can be up to 5 MiB and 4096 pixels
 per side. DOCX has separate limits for archive entries and expanded
 size, and the XML parser has network access disabled. The extractors
 do not execute office macros or embedded scripts.
+
+The scheduled retention command removes source files and extracted
+candidate content after 30 days by default for completed, failed, or
+cancelled batches. Batches awaiting review remain available. The
+history retains outcomes and links to confirmed questions, and images
+referenced by those questions remain in private storage.

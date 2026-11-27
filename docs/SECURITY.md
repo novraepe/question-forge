@@ -59,6 +59,10 @@ introduced later.
 -   Validate AI output before persistence.
 -   Require human approval for generated/imported content.
 
+New sources, question images, and exports require a private configured
+disk. A local disk rooted in the web directory or public storage is
+rejected before writing these artifacts.
+
 ## 6. Data privacy and retention
 
 Define configurable retention for: - Original imported files. -
@@ -67,6 +71,12 @@ artifacts. - Audit logs.
 
 Delete or anonymize expired artifacts according to policy, while
 preserving records required for audit/revision.
+
+The scheduler expires import sources and parsed content for finished
+batches, AI payloads, export artifacts, and unattached question images.
+Import cleanup preserves files referenced by questions and batch history.
+Backup and restore must include authorized media and the original
+application encryption key.
 
 ## 7. Export security
 

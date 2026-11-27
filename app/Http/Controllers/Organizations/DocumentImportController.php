@@ -58,7 +58,7 @@ class DocumentImportController extends Controller
 
         return Inertia::render('organizations/imports/show', [
             'batch' => $import->only(['id', 'original_filename', 'status', 'file_type', 'total_questions', 'parsed_questions',
-                'failed_questions', 'warnings', 'error_summary', 'parser_version']),
+                'failed_questions', 'warnings', 'error_summary', 'parser_version', 'purged_at']),
             'items' => $import->items()->orderBy('source_order')->paginate(12)
                 ->through(fn (ImportItem $item): array => $this->itemSummary($item, $parser)),
         ]);
@@ -177,7 +177,7 @@ class DocumentImportController extends Controller
             'name' => (string) ($payload['name'] ?? ''),
             'question_type' => $type,
             'evidence' => mb_substr((string) ($item->raw_content['text'] ?? ''), 0, 1600),
-            'prompt' => mb_substr($parser->plain($payload['content_json']), 0, 500),
+            'prompt' => mb_substr($parser->plain($payload['content_json'] ?? ['type' => 'doc']), 0, 500),
             'feedback' => mb_substr($parser->plain($payload['general_feedback_json'] ?? ['type' => 'doc']), 0, 500),
             'answers' => $answers,
         ];

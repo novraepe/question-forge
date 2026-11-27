@@ -8,6 +8,7 @@ use App\Models\ImportBatch;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class ProcessDocumentImport implements ShouldQueue
@@ -42,18 +43,22 @@ class ProcessDocumentImport implements ShouldQueue
         try {
             $runner->handle($this->batchId, $this->generation);
         } catch (InvalidImportDocument $exception) {
-            $this->markFailed($exception->getMessage());
+            $this->markFailed('invalid_document', $exception->getMessage());
         }
     }
 
     public function failed(?Throwable $exception): void
     {
-        $this->markFailed('Proses impor gagal. Coba ulangi atau unggah kembali dokumen.');
+        $this->markFailed('job_failed', 'Proses impor gagal. Coba ulangi atau unggah kembali dokumen.');
     }
 
-    private function markFailed(string $message): void
+    private function markFailed(string $reason, string $message): void
     {
-        ImportBatch::query()->whereKey($this->batchId)->where('generation', $this->generation)
+        $updated = ImportBatch::query()->whereKey($this->batchId)->where('generation', $this->generation)
             ->whereIn('status', ['queued', 'processing'])->update(['status' => 'failed', 'error_summary' => $message]);
+
+        if ($updated === 1) {
+            Log::warning('document_import.failure', ['batch_id' => $this->batchId, 'status' => 'failed', 'reason' => $reason]);
+        }
     }
 }

@@ -38,6 +38,11 @@ QUEUE_CONNECTION=database
 DB_QUEUE_RETRY_AFTER=90
 CACHE_STORE=database
 SESSION_DRIVER=database
+SESSION_SECURE_COOKIE=true
+
+LOG_CHANNEL=stack
+LOG_STACK=daily
+LOG_DAILY_DAYS=14
 
 FILESYSTEM_DISK=local
 QUESTION_MEDIA_DISK=local
@@ -52,6 +57,7 @@ AI_PAYLOAD_RETENTION_DAYS=30
 
 DOCUMENT_IMPORT_DISK=local
 DOCUMENT_MAX_UPLOAD_MB=25
+IMPORT_SOURCE_RETENTION_DAYS=30
 # Optional OpenAI-compatible chat completions endpoint
 DOCUMENT_IMPORT_AI_URL=
 DOCUMENT_IMPORT_AI_KEY=
@@ -129,9 +135,13 @@ body limit to at least 30 MiB. Local `composer dev` listens to `default`,
 
 Set the three `DOCUMENT_IMPORT_AI_*` values to enable an HTTPS endpoint
 that supports structured Chat Completions. Organization permission and
-upload consent are also required. Source retention is operationally
-managed in Sprint 4. Keep any image paths referenced by question media
-when pruning import storage.
+upload consent are also required. The scheduler runs
+`questionforge:imports:prune` daily. By default, it removes sources and
+parsed content 30 days after the last update of a completed, failed, or
+cancelled batch. Queued work and batches awaiting review remain
+available. A failed batch whose source expired can be uploaded again.
+The command keeps files still referenced by Bank Soal and preserves
+batch status and links to confirmed questions.
 
 ### AI assistant configuration
 
@@ -163,21 +173,81 @@ worker processes need access to the same private disk. The
 `questionforge:exports:prune` scheduler task removes expired artifacts
 daily and keeps the history. Downloads expire after 14 days by default.
 
-## 6. Backups
+## 6. Backups and recovery
 
-Back up: - MySQL database. - Original documents while retained. -
-Question media. - Export artifacts if required by retention policy. -
-Configuration metadata (never plaintext secrets).
+Capture the MySQL database and the files on every private disk in the
+same backup window. Preserve the deployed commit identifier, storage
+settings, and `APP_KEY` in the deployment inventory or secret manager.
+The original application key is required to read encrypted AI job
+payloads. Keep backup credentials and archives access-controlled.
 
-Perform periodic restore tests. A backup that has never been restored is
-not a verified backup.
+### Create a backup with local private storage
+
+Place the application in maintenance mode, pause the scheduler, and
+drain active HTTP requests and workers before capturing both copies.
+Use the configured database name and a MySQL client option file readable
+only by the backup operator.
+
+```bash
+backup_dir="/srv/backups/questionforge/$(date -u +%Y%m%dT%H%M%SZ)"
+install -d -m 0700 "$backup_dir"
+umask 077
+mysqldump --defaults-extra-file=/run/secrets/questionforge-db.cnf \
+  --single-transaction --no-tablespaces --set-gtid-purged=OFF \
+  questionforge > "$backup_dir/database.sql"
+tar -czf "$backup_dir/private.tar.gz" -C storage/app private
+(cd "$backup_dir" && sha256sum database.sql private.tar.gz > SHA256SUMS)
+```
+
+Check the database dump, archive, and checksum commands for success
+before marking the backup usable. Resume normal operation after both
+copies finish. For additional disks, capture a consistent snapshot of
+each disk in the same window and record where it must be restored.
+
+### Restore into an isolated environment
+
+Provision an empty MySQL database and a separate storage root. Boot the
+recorded application version with the original `APP_KEY` and the restored
+database and storage configuration. Keep the restore's workers and
+scheduler paused until the restored job states have been checked.
+
+```bash
+(cd "$backup_dir" && sha256sum --check SHA256SUMS)
+mysql --defaults-extra-file=/run/secrets/questionforge-restore.cnf \
+  questionforge_restore < "$backup_dir/database.sql"
+tar --no-same-owner --no-same-permissions -xzf "$backup_dir/private.tar.gz" \
+  -C /srv/questionforge-restore/storage/app
+```
+
+Verify migration status, organization membership, question and revision
+counts, browser rendering of a private image, access to an unexpired
+Moodle download, and decryption of a retained AI result. Reconcile
+pending jobs before enabling the workers. Record the backup date,
+application version, destination, and verification results.
 
 ## 7. Monitoring
 
-Monitor: - HTTP error rate. - Queue depth and job age. - Failed jobs. -
-Import duration/failure rate. - AI latency and error rate. - Export
-duration/failure rate. - Storage usage. - Database performance. - Worker
-memory/CPU.
+Use `/up` for HTTP liveness. Run the operations command from the
+application environment for a database-backed status snapshot.
+
+```bash
+php artisan questionforge:ops:check --no-interaction
+php artisan questionforge:ops:check --json --no-interaction
+```
+
+The snapshot reports total, ready, reserved, and delayed jobs per queue,
+plus the age of the oldest ready job in seconds. A growing ready age
+indicates processing is falling behind. Check the recorded queue driver
+and the queues watched by each worker. Review recent worker failures
+and each workflow's failed counter separately. The same incident can
+appear in both counts.
+
+The `document_import.completed` and `moodle_export.completed` log events
+include IDs, status, duration, and counts. `ai_assistant.response` includes
+provider, model, latency, and reported token usage. Failure logs carry
+the job ID and a normalized reason. Keep logs rotated and restrict
+access to them. Monitor HTTP errors, storage growth, and database and
+worker resources with the deployment environment's monitoring service.
 
 ## 8. Production checklist
 

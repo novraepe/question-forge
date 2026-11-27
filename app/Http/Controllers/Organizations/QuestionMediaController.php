@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Organizations;
 
+use App\Actions\PrivateStorage;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Organizations\StoreQuestionMediaRequest;
 use App\Models\Organization;
@@ -22,7 +23,11 @@ class QuestionMediaController extends Controller
         $image = $request->file('image');
         abort_unless($image instanceof UploadedFile, 422);
 
-        $diskName = config('filesystems.question_media_disk', 'local');
+        $diskName = PrivateStorage::diskName(config('filesystems.question_media_disk', 'local'));
+        if ($diskName === null) {
+            throw ValidationException::withMessages(['image' => 'Penyimpanan privat gambar belum dikonfigurasi. Hubungi administrator.']);
+        }
+
         $disk = Storage::disk($diskName);
         $checksum = hash_file('sha256', $image->getPathname());
         $mime = $image->getMimeType();

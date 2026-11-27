@@ -13,3 +13,5 @@ Schedule::command('questionforge:media:prune')->hourly()->withoutOverlapping();
 Schedule::command('questionforge:ai:prune')->daily()->withoutOverlapping();
 
 Schedule::command('questionforge:exports:prune')->daily()->withoutOverlapping();
+
+Schedule::command('questionforge:imports:prune')->daily()->withoutOverlapping();

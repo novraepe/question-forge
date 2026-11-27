@@ -225,6 +225,7 @@ requires an active Teacher membership in the question's organization.
 | total_questions, parsed_questions, failed_questions | integer | Candidate counts |
 | assets | JSON nullable | Image IDs, private paths, MIME, sizes, and hashes |
 | warnings | JSON nullable | Document diagnostics |
+| purged_at | timestamp nullable | Source and candidate content cleanup time |
 | error_summary | text nullable | User-facing failure message |
 | created_at, updated_at | timestamps | |
 

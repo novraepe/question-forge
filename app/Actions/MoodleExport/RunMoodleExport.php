@@ -7,6 +7,7 @@ use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -22,6 +23,7 @@ class RunMoodleExport
 
     public function handle(string $id): void
     {
+        $started = hrtime(true);
         $job = DB::transaction(function () use ($id): ?ExportJob {
             $job = ExportJob::query()->lockForUpdate()->find($id);
 
@@ -140,20 +142,29 @@ class RunMoodleExport
                 throw new RuntimeException('Unable to write the Moodle XML artifact.');
             }
 
-            $published = DB::transaction(function () use ($id, $objectPath, $size, $warnings): bool {
+            $status = $warnings === [] ? 'completed' : 'completed_with_warnings';
+            $published = DB::transaction(function () use ($id, $objectPath, $size, $warnings, $status): bool {
                 $record = ExportJob::query()->lockForUpdate()->findOrFail($id);
                 if ($record->status !== 'processing') {
                     return false;
                 }
 
                 $record->update([
-                    'status' => $warnings === [] ? 'completed' : 'completed_with_warnings',
+                    'status' => $status,
                     'warnings' => $warnings, 'file_path' => $objectPath, 'file_size' => $size,
                     'expires_at' => now()->addDays(max(1, (int) config('moodle-export.retention_days'))),
                 ]);
 
                 return true;
             }, attempts: 3);
+
+            if ($published) {
+                Log::info('moodle_export.completed', [
+                    'job_id' => $id, 'organization_id' => $job->organization_id, 'user_id' => $user->id,
+                    'status' => $status, 'duration_ms' => (int) ((hrtime(true) - $started) / 1_000_000),
+                    'questions' => count($expected), 'bytes' => $size,
+                ]);
+            }
         } finally {
             fclose($spool);
             if ($attemptedWrite && ! $published) {

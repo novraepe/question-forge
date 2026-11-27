@@ -38,6 +38,7 @@ type Batch = ImportBatchSummary & {
     failed_questions: number;
     warnings: string[] | null;
     error_summary: string | null;
+    purged_at: string | null;
 };
 
 type Item = {
@@ -160,7 +161,13 @@ function BatchContent({
                         ))}
                     </ul>
                 ) : null}
-                {(active || batch.status === 'failed') && (
+                {batch.purged_at && (
+                    <p className="text-sm text-muted-foreground">
+                        Masa simpan berkas sumber dan kutipan telah berakhir.
+                    </p>
+                )}
+                {(active ||
+                    (batch.status === 'failed' && !batch.purged_at)) && (
                     <Form action={active ? cancel(args) : retry(args)}>
                         {({ processing, errors }) => (
                             <>
@@ -256,21 +263,24 @@ function BatchContent({
                                     )}
                                     <div className="min-w-0 space-y-1">
                                         <h2 className="font-semibold break-words">
-                                            {item.source_order}. {item.name}
+                                            {item.source_order}.{' '}
+                                            {item.name || 'Item impor'}
                                         </h2>
-                                        <p className="text-sm text-muted-foreground">
-                                            {item.question_type
-                                                ? questionTypes[
-                                                      item.question_type
-                                                  ]
-                                                : 'Tipe belum diketahui'}{' '}
-                                            ·{' '}
-                                            {
-                                                answerKeyStatuses[
-                                                    item.answer_key_status
-                                                ]
-                                            }
-                                        </p>
+                                        {!batch.purged_at && (
+                                            <p className="text-sm text-muted-foreground">
+                                                {item.question_type
+                                                    ? questionTypes[
+                                                          item.question_type
+                                                      ]
+                                                    : 'Tipe belum diketahui'}{' '}
+                                                ·{' '}
+                                                {
+                                                    answerKeyStatuses[
+                                                        item.answer_key_status
+                                                    ]
+                                                }
+                                            </p>
+                                        )}
                                     </div>
                                 </div>
                                 <Badge variant="outline">
@@ -324,14 +334,16 @@ function BatchContent({
                                     )}
                                 </ul>
                             )}
-                            <details>
-                                <summary className="cursor-pointer text-sm font-medium">
-                                    Kutipan dokumen sumber
-                                </summary>
-                                <p className="mt-2 rounded-md bg-muted/50 p-3 text-sm break-words whitespace-pre-wrap">
-                                    {item.evidence}
-                                </p>
-                            </details>
+                            {item.evidence && (
+                                <details>
+                                    <summary className="cursor-pointer text-sm font-medium">
+                                        Kutipan dokumen sumber
+                                    </summary>
+                                    <p className="mt-2 rounded-md bg-muted/50 p-3 text-sm break-words whitespace-pre-wrap">
+                                        {item.evidence}
+                                    </p>
+                                </details>
+                            )}
                             {pending(item) && (
                                 <div className="flex flex-wrap items-end gap-2">
                                     {item.question_type ? (
