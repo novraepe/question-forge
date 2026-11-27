@@ -1,0 +1,115 @@
+# Deployment Specification
+
+## 1. Components
+
+Production deployment requires: - Linux VM/server. - PHP runtime
+compatible with selected Laravel release. - Nginx or equivalent web
+server. - MySQL. - Redis. - Queue worker process manager
+(systemd/Supervisor or deployment platform equivalent). - Laravel
+scheduler. - Private file storage. - HTTPS. - Backup destination. -
+Optional isolated document-conversion worker.
+
+## 2. Environments
+
+Maintain separate: - Local development. - Automated test/CI. -
+Staging. - Production.
+
+Do not use production AI credentials or Moodle credentials in local/test
+environments.
+
+## 3. Environment variables
+
+Example names only; actual configuration must match application code:
+
+``` dotenv
+APP_NAME=QuestionForge
+APP_ENV=production
+APP_DEBUG=false
+APP_URL=https://questionforge.example
+
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=questionforge
+DB_USERNAME=questionforge_app
+DB_PASSWORD=
+
+QUEUE_CONNECTION=redis
+CACHE_STORE=redis
+SESSION_DRIVER=database
+
+REDIS_HOST=127.0.0.1
+REDIS_PORT=6379
+REDIS_PASSWORD=
+
+FILESYSTEM_DISK=local
+
+AI_DEFAULT_PROVIDER=openai_compatible
+AI_DEFAULT_MODEL=
+AI_API_BASE_URL=
+AI_API_KEY=
+
+DOCUMENT_MAX_UPLOAD_MB=25
+EXPORT_ARTIFACT_RETENTION_DAYS=14
+IMPORT_SOURCE_RETENTION_DAYS=30
+```
+
+Do not commit real secrets. Use secret manager/environment injection.
+
+## 4. Deployment steps
+
+1.  Provision infrastructure.
+2.  Configure DNS and HTTPS.
+3.  Create least-privilege database user.
+4.  Configure Redis.
+5.  Deploy application code.
+6.  Install locked Composer/frontend dependencies.
+7.  Configure environment secrets.
+8.  Run database migrations.
+9.  Build frontend assets.
+10. Configure storage permissions.
+11. Configure queue workers.
+12. Configure Laravel scheduler.
+13. Configure private upload/export storage.
+14. Run health checks and smoke tests.
+15. Verify backup jobs.
+16. Test restore procedure.
+
+## 5. Worker processes
+
+Run separate queues/priorities where useful: - `default` - `imports` -
+`ai` - `exports`
+
+Set timeouts and retry policies per job type. Avoid unlimited retries.
+Ensure worker restarts after deployment and memory limits are monitored.
+
+## 6. Backups
+
+Back up: - MySQL database. - Original documents while retained. -
+Question media. - Export artifacts if required by retention policy. -
+Configuration metadata (never plaintext secrets).
+
+Perform periodic restore tests. A backup that has never been restored is
+not a verified backup.
+
+## 7. Monitoring
+
+Monitor: - HTTP error rate. - Queue depth and job age. - Failed jobs. -
+Import duration/failure rate. - AI latency and error rate. - Export
+duration/failure rate. - Storage usage. - Database performance. - Worker
+memory/CPU.
+
+## 8. Production checklist
+
+-   APP_DEBUG=false.
+-   HTTPS enforced.
+-   Secrets injected securely.
+-   Queue workers supervised.
+-   Scheduler active.
+-   Uploads private.
+-   Export downloads authorized.
+-   Database backup active.
+-   Restore test completed.
+-   Log rotation configured.
+-   Health checks available.
+-   Moodle staging compatibility suite passed.

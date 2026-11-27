@@ -1,0 +1,289 @@
+# Database Dictionary
+
+This document describes the recommended MVP schema. Exact column types
+and naming must be aligned with the Laravel version and existing
+repository conventions.
+
+## Common conventions
+
+-   Primary keys: UUID/ULID.
+-   Timestamps: `created_at`, `updated_at`.
+-   Use `deleted_at` only where soft deletion is justified.
+-   JSON fields must have documented schemas and application-level
+    validation.
+-   Store HTML only after sanitization.
+-   Never store provider secrets in ordinary plaintext columns.
+
+## `organizations`
+
+  Field                     Type            Notes
+  ------------------------- --------------- -------------------------------------
+  id                        UUID/ULID       PK
+  name                      varchar         Organization name
+  slug                      varchar         Unique identifier
+  status                    varchar         active/suspended
+  settings                  json nullable   Non-secret organization preferences
+  created_at / updated_at   timestamps      
+
+## `organization_users`
+
+  -----------------------------------------------------------------------
+  Field                   Type                    Notes
+  ----------------------- ----------------------- -----------------------
+  id                      UUID/ULID               PK
+
+  organization_id         FK                      Organization
+
+  user_id                 FK                      User
+
+  role                    varchar                 organization role
+
+  permissions             json nullable           Only if permission
+                                                  package/design requires
+
+  joined_at               timestamp nullable      
+
+  created_at / updated_at timestamps              
+  -----------------------------------------------------------------------
+
+Unique constraint: `(organization_id, user_id)`.
+
+## `academic_years`
+
+  Field                     Type            Notes
+  ------------------------- --------------- ----------------
+  id                        UUID/ULID       PK
+  organization_id           FK              
+  name                      varchar         e.g. 2026/2027
+  starts_on                 date nullable   
+  ends_on                   date nullable   
+  is_active                 boolean         
+  created_at / updated_at   timestamps      
+
+## `subjects`
+
+  Field                     Type               Notes
+  ------------------------- ------------------ -------
+  id                        UUID/ULID          PK
+  organization_id           FK                 
+  name                      varchar            
+  code                      varchar nullable   
+  description               text nullable      
+  is_active                 boolean            
+  created_at / updated_at   timestamps         
+
+## `question_categories`
+
+  Field                     Type            Notes
+  ------------------------- --------------- ----------------
+  id                        UUID/ULID       PK
+  organization_id           FK              
+  parent_id                 FK nullable     Self-reference
+  name                      varchar         
+  description               text nullable   
+  sort_order                integer         
+  created_by                FK nullable     
+  created_at / updated_at   timestamps      
+
+## `questions`
+
+  Field                     Type                 Notes
+  ------------------------- -------------------- -------------------------------
+  id                        UUID/ULID            PK
+  organization_id           FK                   Required tenant scope
+  subject_id                FK nullable          
+  category_id               FK nullable          
+  created_by                FK                   Author
+  name                      varchar              Question name
+  question_type             varchar              Internal type key
+  question_text             longtext             Sanitized HTML representation
+  content_json              json nullable        Tiptap document
+  config_json               json nullable        Type-specific settings
+  general_feedback          longtext nullable    Sanitized HTML
+  default_mark              decimal(10,5)        Positive mark
+  penalty                   decimal(10,5)        Moodle-compatible penalty
+  difficulty                varchar nullable     easy/medium/hard
+  bloom_level               varchar nullable     C1-C6
+  status                    varchar              Workflow status
+  version                   integer              Revision number
+  created_at / updated_at   timestamps           
+  deleted_at                timestamp nullable   Optional
+
+## `question_answers`
+
+  -----------------------------------------------------------------------
+  Field                   Type                    Notes
+  ----------------------- ----------------------- -----------------------
+  id                      UUID/ULID               PK
+
+  question_id             FK                      
+
+  answer_text             longtext                Sanitized HTML
+
+  answer_json             json nullable           Rich editor structure
+
+  fraction                decimal(10,5)           Credit
+                                                  percentage/fraction per
+                                                  Moodle mapping
+
+  feedback                longtext nullable       
+
+  sort_order              integer                 
+
+  created_at / updated_at timestamps              
+  -----------------------------------------------------------------------
+
+Do not assume answer fraction is always 0 or 100. Multiple-answer
+questions may use partial credit.
+
+## `question_media`
+
+  Field                     Type               Notes
+  ------------------------- ------------------ -------------------------
+  id                        UUID/ULID          PK
+  question_id               FK                 
+  uploaded_by               FK                 
+  disk                      varchar            Storage disk
+  path                      varchar            Storage path
+  original_name             varchar            Display metadata only
+  mime_type                 varchar            Validated MIME
+  size_bytes                bigint             
+  checksum                  varchar nullable   Integrity/dedup support
+  created_at / updated_at   timestamps         
+
+If media must be referenced from answer/feedback content, use a
+generalized media-attachment relation or a documented polymorphic
+relation. Avoid assuming every media item belongs only to the question
+body.
+
+## `question_tags`
+
+  Field                     Type         Notes
+  ------------------------- ------------ -------
+  id                        UUID/ULID    PK
+  organization_id           FK           
+  name                      varchar      
+  slug                      varchar      
+  created_at / updated_at   timestamps   
+
+## `question_tag`
+
+  Field         Type        Notes
+  ------------- ----------- -------
+  question_id   FK          
+  tag_id        FK          
+  created_at    timestamp   
+
+Unique constraint `(question_id, tag_id)`.
+
+## `question_revisions`
+
+  Field            Type            Notes
+  ---------------- --------------- --------------------------------
+  id               UUID/ULID       PK
+  question_id      FK              
+  version          integer         
+  snapshot         json            Full restorable question state
+  changed_by       FK              
+  change_summary   text nullable   
+  created_at       timestamp       
+
+## `import_batches`
+
+  Field                     Type            Notes
+  ------------------------- --------------- ---------------------
+  id                        UUID/ULID       PK
+  organization_id           FK              
+  uploaded_by               FK              
+  original_filename         varchar         
+  file_path                 varchar         Private source path
+  file_type                 varchar         rtf/docx
+  status                    varchar         Batch state
+  total_questions           integer         
+  parsed_questions          integer         
+  failed_questions          integer         
+  error_summary             json nullable   Sanitized
+  created_at / updated_at   timestamps      
+
+## `import_items`
+
+  Field                     Type               Notes
+  ------------------------- ------------------ ------------------------------------------------
+  id                        UUID/ULID          PK
+  import_batch_id           FK                 
+  question_id               FK nullable        Set after confirmation
+  source_order              integer            
+  raw_content               json nullable      Minimize sensitive data
+  parsed_payload            json nullable      Normalized candidate
+  confidence                decimal nullable   Optional confidence
+  status                    varchar            parsed/needs_review/invalid/confirmed/rejected
+  warnings                  json nullable      
+  errors                    json nullable      
+  created_at / updated_at   timestamps         
+
+## `ai_jobs`
+
+  Field                     Type               Notes
+  ------------------------- ------------------ ------------------------------------
+  id                        UUID/ULID          PK
+  organization_id           FK                 
+  user_id                   FK                 Requester
+  question_id               FK nullable        Related question
+  provider                  varchar            Provider key
+  model                     varchar            Model identifier
+  task_type                 varchar            generation/extraction/etc.
+  input_payload             json nullable      Redacted/minimized
+  output_payload            json nullable      Subject to retention policy
+  status                    varchar            queued/processing/completed/failed
+  input_tokens              integer nullable   
+  output_tokens             integer nullable   
+  latency_ms                integer nullable   
+  error_code                varchar nullable   
+  error_message             text nullable      Sanitized
+  created_at / updated_at   timestamps         
+
+## `review_tasks`
+
+  Field                     Type                 Notes
+  ------------------------- -------------------- -----------------------------------------------
+  id                        UUID/ULID            PK
+  question_id               FK                   
+  assigned_to               FK                   Reviewer
+  assigned_by               FK                   
+  status                    varchar              pending/in_review/approved/revision_requested
+  due_at                    timestamp nullable   
+  completed_at              timestamp nullable   
+  created_at / updated_at   timestamps           
+
+## `review_comments`
+
+  Field            Type        Notes
+  ---------------- ----------- -------
+  id               UUID/ULID   PK
+  review_task_id   FK          
+  user_id          FK          
+  body             text        
+  created_at       timestamp   
+
+## `export_jobs`
+
+  Field                     Type               Notes
+  ------------------------- ------------------ ------------------------------------
+  id                        UUID/ULID          PK
+  organization_id           FK                 
+  requested_by              FK                 
+  format                    varchar            moodle_xml
+  filters                   json               Selected IDs/category/filter
+  file_path                 varchar nullable   Private export path
+  status                    varchar            queued/processing/completed/failed
+  question_count            integer            
+  warnings                  json nullable      
+  errors                    json nullable      
+  exporter_version          varchar            
+  created_at / updated_at   timestamps         
+
+## `audit_logs`
+
+Record actor, organization, action, entity type/id, timestamp,
+request/job correlation ID, and minimal metadata. Never store
+credentials or full sensitive document payloads.
