@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Organization;
+use App\Models\OrganizationRole;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -41,7 +43,27 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $request->user(),
             ],
+            'organizationContext' => fn () => $this->organizationContext($request),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
+        ];
+    }
+
+    /** @return array{id: string, name: string, canManage: bool}|null */
+    private function organizationContext(Request $request): ?array
+    {
+        $organization = $request->route('organization');
+        $user = $request->user();
+
+        if (! $organization instanceof Organization || $user === null) {
+            return null;
+        }
+
+        $role = $organization->roleOf($user);
+
+        return $role === null ? null : [
+            'id' => $organization->id,
+            'name' => $organization->name,
+            'canManage' => $role === OrganizationRole::Administrator,
         ];
     }
 }

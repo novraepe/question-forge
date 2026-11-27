@@ -75,7 +75,23 @@ Do not commit real secrets. Use secret manager/environment injection.
 15. Verify backup jobs.
 16. Test restore procedure.
 
+### Initial organization setup
+
+After migrating, provision any required account and assign the first
+organization administrator.
+
+```bash
+php artisan questionforge:user:create "Nama Admin" admin@example.test --no-interaction
+php artisan questionforge:organization:create "Nama Sekolah" admin@example.test --no-interaction
+```
+
+The provisioned user sets a password through the Fortify password reset
+page. Configure the application mailer before onboarding users.
+
 ## 5. Worker processes
+
+Enable the PhpRedis PHP extension before switching the Laravel queue
+connection to Redis.
 
 Run separate queues/priorities where useful: - `default` - `imports` -
 `ai` - `exports`

@@ -1,7 +1,13 @@
-import { Link } from '@inertiajs/react';
-import { BookOpen, FolderGit2, LayoutGrid } from 'lucide-react';
+import { Link, usePage } from '@inertiajs/react';
+import {
+    BookOpen,
+    Building2,
+    CalendarDays,
+    FolderTree,
+    LayoutGrid,
+    Users,
+} from 'lucide-react';
 import AppLogo from '@/components/app-logo';
-import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
 import {
@@ -14,30 +20,42 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { dashboard } from '@/routes';
+import { show } from '@/routes/organizations';
+import { index as academicYears } from '@/routes/organizations/academic-years';
+import { index as categories } from '@/routes/organizations/categories';
+import { index as memberships } from '@/routes/organizations/memberships';
+import { index as subjects } from '@/routes/organizations/subjects';
 import type { NavItem } from '@/types';
 
-const mainNavItems: NavItem[] = [
-    {
-        title: 'Dashboard',
-        href: dashboard(),
-        icon: LayoutGrid,
-    },
-];
-
-const footerNavItems: NavItem[] = [
-    {
-        title: 'Repository',
-        href: 'https://github.com/laravel/react-starter-kit',
-        icon: FolderGit2,
-    },
-    {
-        title: 'Documentation',
-        href: 'https://laravel.com/docs/starter-kits#react',
-        icon: BookOpen,
-    },
-];
-
 export function AppSidebar() {
+    const { organizationContext } = usePage().props;
+    const mainNavItems: NavItem[] = [
+        { title: 'Organisasi', href: dashboard(), icon: Building2 },
+    ];
+
+    if (organizationContext) {
+        const { id, canManage } = organizationContext;
+
+        mainNavItems.push(
+            { title: 'Ringkasan', href: show(id), icon: LayoutGrid },
+            {
+                title: 'Tahun akademik',
+                href: academicYears(id),
+                icon: CalendarDays,
+            },
+            { title: 'Mata pelajaran', href: subjects(id), icon: BookOpen },
+            { title: 'Kategori soal', href: categories(id), icon: FolderTree },
+        );
+
+        if (canManage) {
+            mainNavItems.push({
+                title: 'Anggota',
+                href: memberships(id),
+                icon: Users,
+            });
+        }
+    }
+
     return (
         <Sidebar collapsible="icon" variant="inset">
             <SidebarHeader>
@@ -57,7 +75,6 @@ export function AppSidebar() {
             </SidebarContent>
 
             <SidebarFooter>
-                <NavFooter items={footerNavItems} className="mt-auto" />
                 <NavUser />
             </SidebarFooter>
         </Sidebar>

@@ -1,0 +1,56 @@
+<?php
+
+namespace App\Models;
+
+use Database\Factories\OrganizationFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Concerns\HasUlids;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+#[Fillable(['name', 'slug', 'status', 'settings'])]
+class Organization extends Model
+{
+    /** @use HasFactory<OrganizationFactory> */
+    use HasFactory, HasUlids;
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return ['settings' => 'array'];
+    }
+
+    /** @return HasMany<OrganizationUser, $this> */
+    public function memberships(): HasMany
+    {
+        return $this->hasMany(OrganizationUser::class);
+    }
+
+    /** @return HasMany<AcademicYear, $this> */
+    public function academicYears(): HasMany
+    {
+        return $this->hasMany(AcademicYear::class);
+    }
+
+    /** @return HasMany<Subject, $this> */
+    public function subjects(): HasMany
+    {
+        return $this->hasMany(Subject::class);
+    }
+
+    /** @return HasMany<QuestionCategory, $this> */
+    public function categories(): HasMany
+    {
+        return $this->hasMany(QuestionCategory::class);
+    }
+
+    public function roleOf(User $user): ?OrganizationRole
+    {
+        if ($this->status !== 'active') {
+            return null;
+        }
+
+        return $this->memberships()->whereBelongsTo($user)->first()?->role;
+    }
+}

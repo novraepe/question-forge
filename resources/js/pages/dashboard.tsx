@@ -1,36 +1,67 @@
-import { Head } from '@inertiajs/react';
-import { PlaceholderPattern } from '@/components/ui/placeholder-pattern';
+import { Head, Link } from '@inertiajs/react';
+import { ArrowRight, Building2 } from 'lucide-react';
+import { Pagination } from '@/components/organizations/pagination';
 import { dashboard } from '@/routes';
+import { show } from '@/routes/organizations';
+import type { OrganizationSummary, Paginated } from '@/types/organization';
 
-export default function Dashboard() {
+export default function Dashboard({
+    organizations,
+}: {
+    organizations: Paginated<OrganizationSummary>;
+}) {
     return (
-        <>
-            <Head title="Dashboard" />
-            <div className="flex h-full flex-1 flex-col gap-4 overflow-x-auto rounded-xl p-4">
-                <div className="grid auto-rows-min gap-4 md:grid-cols-3">
-                    <div className="relative aspect-video overflow-hidden rounded-xl border border-sidebar-border/70 dark:border-sidebar-border">
-                        <PlaceholderPattern className="absolute inset-0 size-full stroke-neutral-900/20 dark:stroke-neutral-100/20" />
-                    </div>
-                    <div className="relative aspect-video overflow-hidden rounded-xl border border-sidebar-border/70 dark:border-sidebar-border">
-                        <PlaceholderPattern className="absolute inset-0 size-full stroke-neutral-900/20 dark:stroke-neutral-100/20" />
-                    </div>
-                    <div className="relative aspect-video overflow-hidden rounded-xl border border-sidebar-border/70 dark:border-sidebar-border">
-                        <PlaceholderPattern className="absolute inset-0 size-full stroke-neutral-900/20 dark:stroke-neutral-100/20" />
-                    </div>
+        <section className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-8 sm:py-8">
+            <Head title="Organisasi" />
+            <header className="space-y-1 border-b pb-5">
+                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+                    Organisasi
+                </h1>
+                <p className="text-sm text-muted-foreground">
+                    Pilih organisasi untuk membuka ruang kerjanya.
+                </p>
+            </header>
+
+            {organizations.data.length > 0 ? (
+                <ul className="grid gap-3 sm:grid-cols-2">
+                    {organizations.data.map((organization) => (
+                        <li key={organization.id}>
+                            <Link
+                                href={show(organization.id)}
+                                className="flex min-h-20 items-center gap-4 rounded-xl border bg-card p-4 text-card-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                                <Building2
+                                    className="size-5 shrink-0 text-muted-foreground"
+                                    aria-hidden
+                                />
+                                <span className="min-w-0 flex-1 font-medium break-words">
+                                    {organization.name}
+                                </span>
+                                <ArrowRight
+                                    className="size-4 shrink-0 text-muted-foreground"
+                                    aria-hidden
+                                />
+                            </Link>
+                        </li>
+                    ))}
+                </ul>
+            ) : (
+                <div className="rounded-xl border border-dashed p-6">
+                    <h2 className="font-medium">Belum ada organisasi</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                        Hubungi administrator sekolah untuk menambahkan akun
+                        Anda ke organisasi.
+                    </p>
                 </div>
-                <div className="relative min-h-[100vh] flex-1 overflow-hidden rounded-xl border border-sidebar-border/70 md:min-h-min dark:border-sidebar-border">
-                    <PlaceholderPattern className="absolute inset-0 size-full stroke-neutral-900/20 dark:stroke-neutral-100/20" />
-                </div>
-            </div>
-        </>
+            )}
+            <Pagination
+                records={organizations}
+                pageHref={(page) => dashboard({ query: { page } })}
+            />
+        </section>
     );
 }
 
 Dashboard.layout = {
-    breadcrumbs: [
-        {
-            title: 'Dashboard',
-            href: dashboard(),
-        },
-    ],
+    breadcrumbs: [{ title: 'Organisasi', href: dashboard() }],
 };

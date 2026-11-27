@@ -2,7 +2,8 @@
 
 ## 1. Modeling principles
 
--   Use UUID or ULID consistently for primary keys.
+-   Use ULIDs for QuestionForge domain records. The existing Laravel
+    `users.id` and its references use integer keys.
 -   All organization-owned records must be scoped by `organization_id`
     directly or through a verified parent relation.
 -   Use relational columns for important relationships; use JSON only

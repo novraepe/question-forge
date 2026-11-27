@@ -21,43 +21,33 @@ appropriate.
 
 ### Identity and organization
 
-  ------------------------------------------------------------------------------------------------
-  Method                  Route                                            Purpose
-  ----------------------- ------------------------------------------------ -----------------------
-  GET                     `/organizations`                                 List accessible
-                                                                           organizations
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | `/organizations` | List accessible organizations |
+| GET | `/organizations/{organization}` | Organization detail |
+| PATCH | `/organizations/{organization}` | Update organization |
+| GET | `/organizations/{organization}/members` | List members |
+| POST | `/organizations/{organization}/members` | Add an existing account by email |
+| PATCH | `/organizations/{organization}/members/{membership}` | Change role |
+| DELETE | `/organizations/{organization}/members/{membership}` | Remove member |
 
-  POST                    `/organizations`                                 Create organization if
-                                                                           permitted
-
-  GET                     `/organizations/{organization}`                  Organization detail
-
-  PATCH                   `/organizations/{organization}`                  Update organization
-
-  GET                     `/organizations/{organization}/members`          List members
-
-  POST                    `/organizations/{organization}/members`          Invite/add member
-
-  PATCH                   `/organizations/{organization}/members/{user}`   Change role
-
-  DELETE                  `/organizations/{organization}/members/{user}`   Remove member
-  ------------------------------------------------------------------------------------------------
+Organization provisioning uses the operator command
+`questionforge:organization:create`, which assigns the first administrator
+from an existing account. Administrators can add existing accounts to their
+organization by email and change or revoke memberships. The final
+administrator cannot be removed or demoted.
 
 ### Academic structure
 
-  -----------------------------------------------------------------------------------
-  Method                  Route                               Purpose
-  ----------------------- ----------------------------------- -----------------------
-  GET/POST                `/organizations/{org}/subjects`     List/create subject
-
-  PATCH/DELETE            `/subjects/{subject}`               Update/delete subject
-
-  GET/POST                `/organizations/{org}/categories`   List/create categories
-
-  PATCH/DELETE            `/categories/{category}`            Update/delete category
-
-  GET/POST                `/organizations/{org}/tags`         List/create tags
-  -----------------------------------------------------------------------------------
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET/POST | `/organizations/{org}/academic-years` | List/create academic years |
+| PATCH/DELETE | `/organizations/{org}/academic-years/{academic_year}` | Update/delete an academic year |
+| GET/POST | `/organizations/{org}/subjects` | List/create subjects |
+| PATCH/DELETE | `/organizations/{org}/subjects/{subject}` | Update/delete a subject |
+| GET/POST | `/organizations/{org}/categories` | List/create categories |
+| PATCH/DELETE | `/organizations/{org}/categories/{category}` | Update/delete a category |
+| GET/POST | `/organizations/{org}/tags` | List/create tags (Sprint 3) |
 
 ### Question Bank
 

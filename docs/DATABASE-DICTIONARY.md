@@ -6,7 +6,8 @@ repository conventions.
 
 ## Common conventions
 
--   Primary keys: UUID/ULID.
+-   Primary keys use ULIDs for QuestionForge domain records and integers for
+    the existing Laravel `users` table.
 -   Timestamps: `created_at`, `updated_at`.
 -   Use `deleted_at` only where soft deletion is justified.
 -   JSON fields must have documented schemas and application-level
@@ -82,6 +83,7 @@ Unique constraint: `(organization_id, user_id)`.
   name                      varchar         
   description               text nullable   
   sort_order                integer         
+  is_active                 boolean
   created_by                FK nullable     
   created_at / updated_at   timestamps      
 

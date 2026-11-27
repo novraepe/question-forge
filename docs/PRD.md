@@ -836,7 +836,8 @@ policy untuk payload AI.
 
 ## 7.10 Database Rules
 
--   Gunakan UUID/ULID secara konsisten.
+-   Gunakan ULID untuk entitas domain QuestionForge. Tabel pengguna
+    bawaan Laravel memakai ID integer.
 -   Foreign key harus memiliki aturan delete/update yang jelas.
 -   Index minimal pada `organization_id`, `subject_id`, `category_id`,
     `question_type`, `status`, dan kolom pencarian yang relevan.
