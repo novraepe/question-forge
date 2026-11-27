@@ -4,7 +4,7 @@
 
 Production deployment requires: - Linux VM/server. - PHP runtime
 compatible with selected Laravel release. - Nginx or equivalent web
-server. - MySQL. - Redis. - Queue worker process manager
+server. - MySQL for application data, queues, cache, and sessions. - Queue worker process manager
 (systemd/Supervisor or deployment platform equivalent). - Laravel
 scheduler. - Private file storage. - HTTPS. - Backup destination. -
 Optional isolated document-conversion worker.
@@ -34,13 +34,10 @@ DB_DATABASE=questionforge
 DB_USERNAME=questionforge_app
 DB_PASSWORD=
 
-QUEUE_CONNECTION=redis
-CACHE_STORE=redis
+QUEUE_CONNECTION=database
+DB_QUEUE_RETRY_AFTER=90
+CACHE_STORE=database
 SESSION_DRIVER=database
-
-REDIS_HOST=127.0.0.1
-REDIS_PORT=6379
-REDIS_PASSWORD=
 
 FILESYSTEM_DISK=local
 QUESTION_MEDIA_DISK=local
@@ -62,7 +59,7 @@ Do not commit real secrets. Use secret manager/environment injection.
 1.  Provision infrastructure.
 2.  Configure DNS and HTTPS.
 3.  Create least-privilege database user.
-4.  Configure Redis.
+4.  Set the database queue, cache, and session drivers.
 5.  Deploy application code.
 6.  Install locked Composer/frontend dependencies.
 7.  Configure environment secrets.
@@ -101,11 +98,15 @@ Run the Laravel scheduler to remove unattached question images after 24
 hours. Images attached to drafts remain subject to the application’s
 retention policy.
 
-Enable the PhpRedis PHP extension before switching the Laravel queue
-connection to Redis.
+Laravel stores pending jobs in MySQL and records terminal failures in
+`failed_jobs`. Use a process manager to supervise the database worker.
 
-Run separate queues/priorities where useful: - `default` - `imports` -
-`ai` - `exports`
+```bash
+php artisan queue:work database --queue=default,imports,ai,exports --timeout=60 --no-interaction
+```
+
+Keep `DB_QUEUE_RETRY_AFTER` longer than the longest worker or job
+timeout. Use dedicated workers for individual queues as load grows.
 
 Set timeouts and retry policies per job type. Avoid unlimited retries.
 Ensure worker restarts after deployment and memory limits are monitored.

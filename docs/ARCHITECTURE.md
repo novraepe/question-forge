@@ -14,7 +14,8 @@ format dokumen.
 -   Frontend language: TypeScript untuk kode baru bila repository
     mendukungnya.
 -   Database: MySQL.
--   Queue: Redis + Laravel Queue.
+-   Queue: Laravel Queue with the database driver.
+-   Cache and sessions: Laravel database drivers.
 -   Rich text: Tiptap.
 -   File storage: Laravel Storage abstraction; local untuk development,
     S3-compatible dapat diaktifkan.
@@ -47,9 +48,10 @@ flowchart TB
   QB --> DB
   REVIEW --> DB
 
-  IMPORT --> QUEUE[Redis Queue]
+  IMPORT --> QUEUE[Laravel Database Queue]
   AI --> QUEUE
   EXPORT --> QUEUE
+  QUEUE --> DB
 
   QUEUE --> WORKER[Queue Workers]
   WORKER --> EXTRACTOR[Document Extractor]

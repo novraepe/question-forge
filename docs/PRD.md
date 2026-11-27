@@ -511,7 +511,7 @@ Moodle.
 ## NFR-02 --- Performance
 
 -   Import, AI, dan export harus asynchronous melalui queue.
--   Gunakan Redis sebagai queue backend jika tersedia.
+-   Gunakan driver database Laravel Queue untuk menyimpan antrean di MySQL.
 -   UI menampilkan status job dan error yang dapat ditindaklanjuti.
 -   Terapkan pagination.
 -   Hindari N+1 queries.
@@ -566,7 +566,7 @@ Moodle.
 
   Database                           MySQL
 
-  Queue                              Redis + Laravel Queue
+  Queue                              Laravel Queue dengan driver database
 
   Rich text                          Tiptap
 
@@ -641,9 +641,10 @@ flowchart TB
     ED --> DB
     REV --> DB
 
-    IMP --> Q[Redis Queue]
+    IMP --> Q[Laravel Database Queue]
     AI --> Q
     EXP --> Q
+    Q --> DB
 
     Q --> W[Queue Workers]
     W --> DOC[Document Extractor]
@@ -1221,11 +1222,11 @@ policy.
 
 Minimum deployment components: - Linux server/VM. - PHP runtime sesuai
 versi Laravel yang dipilih. - Web server Nginx atau setara. - MySQL. -
-Redis. - Queue worker process manager. - Scheduler/cron Laravel. - File
+Queue worker process manager. - Scheduler/cron Laravel. - File
 storage. - HTTPS. - Backup destination.
 
 Environment configuration minimal: - Application URL dan environment. -
-Database connection. - Redis connection. - Queue connection. - Storage
+Database connection. - Queue connection. - Storage
 configuration. - AI provider configuration/secret. - File upload
 limits. - Allowed document MIME types. - Moodle staging/test
 configuration bila diperlukan.
