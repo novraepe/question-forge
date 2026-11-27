@@ -3,6 +3,8 @@ import {
     BookOpen,
     Building2,
     CalendarDays,
+    ClipboardCheck,
+    Tags,
     FileQuestion,
     FolderTree,
     LayoutGrid,
@@ -25,7 +27,9 @@ import { show } from '@/routes/organizations';
 import { index as academicYears } from '@/routes/organizations/academic-years';
 import { index as categories } from '@/routes/organizations/categories';
 import { index as memberships } from '@/routes/organizations/memberships';
-import { index as drafts } from '@/routes/organizations/questions';
+import { index as bank } from '@/routes/organizations/questions';
+import { index as reviews } from '@/routes/organizations/reviews';
+import { index as tags } from '@/routes/organizations/tags';
 import { index as subjects } from '@/routes/organizations/subjects';
 import type { NavItem } from '@/types';
 
@@ -36,7 +40,7 @@ export function AppSidebar() {
     ];
 
     if (organizationContext) {
-        const { id, canManage, canAuthor } = organizationContext;
+        const { id, canManage, canReview } = organizationContext;
 
         mainNavItems.push(
             { title: 'Ringkasan', href: show(id), icon: LayoutGrid },
@@ -49,15 +53,26 @@ export function AppSidebar() {
             { title: 'Kategori soal', href: categories(id), icon: FolderTree },
         );
 
-        if (canAuthor) {
+        mainNavItems.push({
+            title: 'Bank soal',
+            href: bank(id),
+            icon: FileQuestion,
+        });
+
+        if (canReview) {
             mainNavItems.push({
-                title: 'Draf soal',
-                href: drafts(id),
-                icon: FileQuestion,
+                title: 'Antrean review',
+                href: reviews(id),
+                icon: ClipboardCheck,
             });
         }
 
         if (canManage) {
+            mainNavItems.push({
+                title: 'Tag soal',
+                href: tags(id),
+                icon: Tags,
+            });
             mainNavItems.push({
                 title: 'Anggota',
                 href: memberships(id),

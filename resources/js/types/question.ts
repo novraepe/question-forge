@@ -76,3 +76,26 @@ export type QuestionPreview = {
         feedback: string | null;
     }[];
 };
+
+export const questionStatuses = {
+    draft: 'Draf',
+    submitted: 'Diajukan',
+    in_review: 'Dalam review',
+    revision_requested: 'Perlu revisi',
+    approved: 'Disetujui',
+    archived: 'Diarsipkan',
+};
+
+export const questionActions = {
+    category: 'Pindahkan kategori',
+    subject: 'Ubah mata pelajaran',
+    tag: 'Tambahkan tag',
+    submit: 'Ajukan review',
+    approve_direct: 'Setujui langsung',
+    archive: 'Arsipkan',
+    restore: 'Kembalikan ke draf',
+};
+
+export type QuestionStatus = keyof typeof questionStatuses;
+export type QuestionAction = keyof typeof questionActions;
+export type QuestionOption = { id: string | number; name: string };

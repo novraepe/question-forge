@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/** @property array<string, mixed>|null $settings */
 #[Fillable(['name', 'slug', 'status', 'settings'])]
 class Organization extends Model
 {
@@ -55,6 +56,17 @@ class Organization extends Model
     public function questionMedia(): HasMany
     {
         return $this->hasMany(QuestionMedia::class);
+    }
+
+    /** @return HasMany<QuestionTag, $this> */
+    public function tags(): HasMany
+    {
+        return $this->hasMany(QuestionTag::class);
+    }
+
+    public function requiresQuestionReview(): bool
+    {
+        return ($this->settings['review_required'] ?? true) !== false;
     }
 
     public function roleOf(User $user): ?OrganizationRole

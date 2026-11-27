@@ -29,6 +29,8 @@ erDiagram
   QUESTION_CATEGORIES ||--o{ QUESTION_CATEGORIES : parent
 
   USERS ||--o{ QUESTIONS : authors
+  USERS ||--o{ QUESTION_SHARES : receives
+  QUESTIONS ||--o{ QUESTION_SHARES : grants
   QUESTIONS ||--o{ QUESTION_ANSWERS : has
   QUESTIONS ||--o{ QUESTION_MEDIA : contains
   QUESTIONS ||--o{ QUESTION_REVISIONS : versions
@@ -64,6 +66,7 @@ erDiagram
 -   `question_media`
 -   `question_tags`
 -   `question_tag`
+-   `question_shares`
 -   `question_revisions`
 -   `import_batches`
 -   `import_items`

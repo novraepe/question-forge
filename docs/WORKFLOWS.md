@@ -82,6 +82,14 @@ Every transition records actor, old state, new state, timestamp, and
 optional comment. Enforce transitions in a domain service, not only in
 UI.
 
+Review is required by default. Organization administrators may enable
+direct approval for drafts. Only the assigned reviewer can comment or
+decide an active review. An administrator may reassign it. Editing an
+approved question or restoring a prior revision saves a new draft version.
+Restoring from the archive also returns the question to draft. Restoring a
+revision clears subject, category, or tag assignments that no longer exist.
+Teachers who receive a share can read and duplicate the current question.
+
 ## 5. Moodle XML export
 
 1.  User selects questions/category/filter.

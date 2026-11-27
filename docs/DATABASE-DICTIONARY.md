@@ -161,7 +161,10 @@ answer worth 100%. Moodle-specific grade options are checked at export.
 
 The prompt, choices, and feedback reference media IDs in their editor
 documents. Saving a draft attaches those uploads to the question.
-Uploads that remain unattached expire after 24 hours.
+Uploads that remain unattached expire after 24 hours. A duplicated
+question uses new media IDs and its own access policy. Media records for
+the source and copy can reference the same stored bytes. Retention must
+account for all records that reference a storage path.
 
 ## `question_tags`
 
@@ -181,7 +184,14 @@ Uploads that remain unattached expire after 24 hours.
   tag_id        FK          
   created_at    timestamp   
 
-Unique constraint `(question_id, tag_id)`.
+Unique constraint `(question_id, tag_id)`. The pivot also stores
+`organization_id` and enforces that the tag and question belong to it.
+
+## `question_shares`
+
+Each row links a question to a user through `question_id` and `user_id`
+and records `created_at`. The pair is unique. Reading the share also
+requires an active Teacher membership in the question's organization.
 
 ## `question_revisions`
 
@@ -191,8 +201,11 @@ Unique constraint `(question_id, tag_id)`.
   question_id      FK              
   version          integer         
   snapshot         json            Full restorable question state
-  changed_by       FK              
-  change_summary   text nullable   
+  changed_by       FK nullable     Actor
+  change_summary   varchar         Description of the change
+  previous_status  varchar nullable
+  status           varchar         Status recorded at this version
+  comment          text nullable   Review decision note
   created_at       timestamp       
 
 ## `import_batches`
@@ -257,8 +270,7 @@ Unique constraint `(question_id, tag_id)`.
   question_id               FK                   
   assigned_to               FK                   Reviewer
   assigned_by               FK                   
-  status                    varchar              pending/in_review/approved/revision_requested
-  due_at                    timestamp nullable   
+  status                    varchar              in_review/approved/revision_requested/reassigned
   completed_at              timestamp nullable   
   created_at / updated_at   timestamps           
 

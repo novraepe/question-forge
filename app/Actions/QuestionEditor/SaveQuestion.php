@@ -2,8 +2,10 @@
 
 namespace App\Actions\QuestionEditor;
 
+use App\Actions\QuestionBank\QuestionRevisions;
 use App\Models\Organization;
 use App\Models\Question;
+use App\Models\QuestionStatus;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -11,7 +13,7 @@ use Illuminate\Validation\ValidationException;
 
 class SaveQuestion
 {
-    public function __construct(private PrepareQuestion $prepareQuestion) {}
+    public function __construct(private PrepareQuestion $prepareQuestion, private QuestionRevisions $revisions) {}
 
     /** @param array<string, mixed> $input */
     public function handle(Organization $organization, User $user, array $input, ?Question $question = null): Question
@@ -40,15 +42,22 @@ class SaveQuestion
 
             $prepared = $this->prepareQuestion->handle($lockedOrganization, $user, $input, $record, lockMedia: true);
 
+            $previous = $record?->status;
+
             if ($record === null) {
                 $record = $lockedOrganization->questions()->create([
                     ...$prepared['attributes'],
                     'created_by' => $user->id,
-                    'status' => 'draft',
+                    'status' => QuestionStatus::Draft->value,
                     'version' => 1,
                 ]);
             } else {
-                $record->update([...$prepared['attributes'], 'version' => $record->version + 1]);
+                $this->revisions->ensureCurrent($record);
+                $record->update([
+                    ...$prepared['attributes'],
+                    'status' => QuestionStatus::Draft->value,
+                    'version' => $record->version + 1,
+                ]);
                 $record->answers()->delete();
             }
 
@@ -60,6 +69,8 @@ class SaveQuestion
                     ->whereNull('question_id')
                     ->update(['question_id' => $record->id]);
             }
+
+            $this->revisions->record($record, $user, $previous === null ? 'Draf dibuat' : 'Isi soal diperbarui', $previous);
 
             return $record;
         }, attempts: 3);

@@ -23,6 +23,7 @@ import {
     index,
     preview,
     previewEdit,
+    show,
     store,
     update,
 } from '@/routes/organizations/questions';
@@ -266,11 +267,20 @@ function EditorForm({ question, subjects, categories }: Props) {
         <OrganizationPage
             title={question ? 'Ubah draf soal' : 'Buat soal'}
             action={
-                <Button variant="outline" asChild>
-                    <Link href={index(organization.id)}>
-                        <ArrowLeft aria-hidden /> Draf soal
-                    </Link>
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" asChild>
+                        <Link href={index(organization.id)}>
+                            <ArrowLeft aria-hidden /> Bank soal
+                        </Link>
+                    </Button>
+                    {question && (
+                        <Button variant="outline" asChild>
+                            <Link href={show([organization.id, question.id])}>
+                                Lihat soal
+                            </Link>
+                        </Button>
+                    )}
+                </div>
             }
         >
             <form onSubmit={save} className="space-y-5">

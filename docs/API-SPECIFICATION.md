@@ -53,7 +53,6 @@ administrator cannot be removed or demoted.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
-| GET | `/organizations/{org}/questions` | List accessible drafts |
 | GET | `/organizations/{org}/questions/create` | Open the authoring form |
 | POST | `/organizations/{org}/questions` | Create a validated draft |
 | GET | `/organizations/{org}/questions/{question}/edit` | Open an editable draft |
@@ -69,17 +68,17 @@ does not create or update a draft.
 
 ### Question Bank
 
-  Method   Route                                        Purpose
-  -------- -------------------------------------------- ------------------------------
-  GET      `/organizations/{org}/questions`             Search/list questions
-  POST     `/organizations/{org}/questions`             Create question
-  GET      `/questions/{question}`                      Detail/preview
-  PATCH    `/questions/{question}`                      Update question
-  DELETE   `/questions/{question}`                      Archive/delete per policy
-  POST     `/questions/{question}/duplicate`            Duplicate question
-  GET      `/questions/{question}/revisions`            Revision list
-  POST     `/questions/{question}/restore/{revision}`   Restore revision
-  POST     `/questions/bulk-actions`                    Bulk update/move/tag/archive
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | `/organizations/{org}/questions` | Search and filter accessible questions |
+| GET | `/organizations/{org}/questions/{question}` | Show saved content, available actions, and authorized revision history |
+| PATCH | `/organizations/{org}/questions/{question}/bank` | Classify, tag, share, or transition one question |
+| POST | `/organizations/{org}/questions/bulk-actions` | Classify, tag, or transition a selection in one transaction |
+| POST | `/organizations/{org}/questions/{question}/duplicate` | Duplicate as a draft |
+| GET | `/organizations/{org}/questions/{question}/revisions/{revision}` | Preview a revision |
+| POST | `/organizations/{org}/questions/{question}/restore/{revision}` | Restore a revision as a new draft |
+| GET/POST | `/organizations/{org}/tags` | Manage organization tags |
+| PATCH/DELETE | `/organizations/{org}/tags/{tag}` | Rename or remove an unused tag |
 
 ### Import
 
@@ -107,14 +106,10 @@ does not create or update a draft.
 
 ### Review
 
-  Method   Route                                   Purpose
-  -------- --------------------------------------- -----------------
-  POST     `/questions/{question}/submit-review`   Submit
-  GET      `/organizations/{org}/reviews`          Review queue
-  POST     `/reviews/{task}/claim`                 Claim review
-  POST     `/reviews/{task}/approve`               Approve
-  POST     `/reviews/{task}/request-revision`      Request changes
-  POST     `/reviews/{task}/comments`              Add comment
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | `/organizations/{org}/reviews` | List submitted and in-review questions the user can access |
+| POST | `/organizations/{org}/questions/{question}/review` | Assign or reassign a reviewer, add a comment, approve, or request revision |
 
 ### Export
 

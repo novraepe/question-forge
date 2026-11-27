@@ -7,6 +7,8 @@ use App\Http\Requests\Organizations\OrganizationUpdateRequest;
 use App\Models\Organization;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -29,6 +31,7 @@ class OrganizationController extends Controller
         $organization->loadCount(['academicYears', 'subjects', 'categories']);
 
         return Inertia::render('organizations/show', [
+            'requiresReview' => $organization->requiresQuestionReview(),
             'counts' => [
                 'academicYears' => $organization->academic_years_count,
                 'subjects' => $organization->subjects_count,
@@ -39,7 +42,17 @@ class OrganizationController extends Controller
 
     public function update(OrganizationUpdateRequest $request, Organization $organization): RedirectResponse
     {
-        $organization->update($request->validated());
+        DB::transaction(function () use ($request, $organization): void {
+            $scope = Organization::query()->lockForUpdate()->findOrFail($organization->id);
+            Gate::authorize('manage', $scope);
+            $scope->name = $request->string('name')->toString();
+
+            if ($request->has('review_required')) {
+                $scope->settings = [...($scope->settings ?? []), 'review_required' => $request->boolean('review_required')];
+            }
+
+            $scope->save();
+        }, attempts: 3);
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Organisasi diperbarui.']);
 
         return to_route('organizations.show', $organization);

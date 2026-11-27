@@ -9,6 +9,6 @@ class OrganizationUpdateRequest extends FormRequest
     /** @return array<string, list<string>> */
     public function rules(): array
     {
-        return ['name' => ['required', 'string', 'max:255']];
+        return ['name' => ['required', 'string', 'max:255'], 'review_required' => ['sometimes', 'boolean']];
     }
 }

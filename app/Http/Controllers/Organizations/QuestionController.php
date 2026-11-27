@@ -7,32 +7,15 @@ use App\Actions\QuestionEditor\SaveQuestion;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Organizations\SaveQuestionRequest;
 use App\Models\Organization;
-use App\Models\OrganizationRole;
 use App\Models\Question;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class QuestionController extends Controller
 {
-    public function index(Request $request, Organization $organization): Response
-    {
-        Gate::authorize('create', [Question::class, $organization]);
-
-        $query = $organization->questions()->where('status', 'draft');
-
-        if ($organization->roleOf($request->user()) !== OrganizationRole::Administrator) {
-            $query->where('created_by', $request->user()->id);
-        }
-
-        return Inertia::render('organizations/questions/index', [
-            'questions' => $query->latest('updated_at')->orderByDesc('id')->paginate(15, ['id', 'name', 'question_type']),
-        ]);
-    }
-
     public function create(Organization $organization): Response
     {
         Gate::authorize('create', [Question::class, $organization]);

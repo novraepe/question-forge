@@ -5,6 +5,7 @@ import {
     OrganizationPage,
     useOrganization,
 } from '@/components/organizations/organization-page';
+import { QuestionSelect } from '@/components/questions/question-fields';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -15,7 +16,9 @@ import { index as subjects } from '@/routes/organizations/subjects';
 
 export default function OrganizationOverview({
     counts,
+    requiresReview,
 }: {
+    requiresReview: boolean;
     counts: { academicYears: number; subjects: number; categories: number };
 }) {
     const organization = useOrganization();
@@ -77,6 +80,23 @@ export default function OrganizationOverview({
                                     required
                                 />
                                 <InputError message={errors.name} />
+                                <Label htmlFor="organization-review-required">
+                                    Review soal
+                                </Label>
+                                <QuestionSelect
+                                    id="organization-review-required"
+                                    name="review_required"
+                                    defaultValue={requiresReview ? '1' : '0'}
+                                >
+                                    <option value="1">
+                                        Wajib melalui reviewer
+                                    </option>
+                                    <option value="0">
+                                        Boleh disetujui langsung
+                                    </option>
+                                </QuestionSelect>
+                                <InputError message={errors.review_required} />
+
                                 <Button disabled={processing || !isDirty}>
                                     Simpan
                                 </Button>
