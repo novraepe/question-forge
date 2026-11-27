@@ -2,6 +2,8 @@
 
 namespace App\Console\Commands;
 
+use App\Concerns\PasswordValidationRules;
+use App\Concerns\PromptsForAccountPassword;
 use App\Models\User;
 use Illuminate\Console\Command;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -11,9 +13,11 @@ use Illuminate\Validation\ValidationException;
 
 class CreateUser extends Command
 {
+    use PasswordValidationRules, PromptsForAccountPassword;
+
     protected $signature = 'questionforge:user:create {name : Full name} {email : Email address}';
 
-    protected $description = 'Provision an account that sets its password through password reset';
+    protected $description = 'Create an account with a password entered in the terminal';
 
     public function handle(): int
     {
@@ -26,7 +30,12 @@ class CreateUser extends Command
                 ['name' => 'required|string|max:255', 'email' => 'required|email|max:255'],
             );
 
-            User::query()->create(['name' => $name, 'email' => $email, 'password' => Str::random(64)]);
+            $credentials = Validator::validate(
+                $this->promptForAccountPassword(),
+                ['password' => $this->passwordRules()],
+            );
+
+            User::query()->create(['name' => $name, 'email' => $email, 'password' => $credentials['password']]);
         } catch (ValidationException $exception) {
             foreach ($exception->validator->errors()->all() as $message) {
                 $this->error($message);
@@ -39,7 +48,7 @@ class CreateUser extends Command
             return self::FAILURE;
         }
 
-        $this->info('Akun dibuat. Pengguna dapat mengatur kata sandi melalui halaman Lupa Kata Sandi.');
+        $this->info('Akun dibuat dan siap digunakan untuk masuk.');
 
         return self::SUCCESS;
     }

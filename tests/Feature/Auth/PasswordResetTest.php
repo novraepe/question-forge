@@ -1,78 +1,76 @@
 <?php
 
 use App\Models\User;
-use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
-use Laravel\Fortify\Features;
+use Illuminate\Support\Str;
 
-beforeEach(function () {
-    $this->skipUnlessFortifyHas(Features::resetPasswords());
-});
-
-test('reset password link screen can be rendered', function () {
-    $response = $this->get(route('password.request'));
-
-    $response->assertOk();
-});
-
-test('reset password link can be requested', function () {
+test('email password recovery endpoints are disabled', function () {
     Notification::fake();
 
     $user = User::factory()->create();
 
-    $this->post(route('password.email'), ['email' => $user->email]);
+    $this->get('/forgot-password')->assertNotFound();
+    $this->get('/reset-password/example-token')->assertNotFound();
 
-    Notification::assertSentTo($user, ResetPassword::class);
+    $this->post('/forgot-password', ['email' => $user->email])->assertNotFound();
+    $this->post('/reset-password', ['email' => $user->email, 'token' => 'example-token'])->assertNotFound();
+
+    Notification::assertNothingSent();
 });
 
-test('reset password screen can be rendered', function () {
+test('an application operator can reset a password without email and revoke database sessions', function () {
     Notification::fake();
+    config(['session.driver' => 'database']);
 
     $user = User::factory()->create();
+    $rememberToken = $user->getRememberToken();
+    $userSession = Str::random(40);
+    $guestSession = Str::random(40);
 
-    $this->post(route('password.email'), ['email' => $user->email]);
-
-    Notification::assertSentTo($user, ResetPassword::class, function ($notification) {
-        $response = $this->get(route('password.reset', $notification->token));
-
-        $response->assertOk();
-
-        return true;
-    });
-});
-
-test('password can be reset with valid token', function () {
-    Notification::fake();
-
-    $user = User::factory()->create();
-
-    $this->post(route('password.email'), ['email' => $user->email]);
-
-    Notification::assertSentTo($user, ResetPassword::class, function ($notification) use ($user) {
-        $response = $this->post(route('password.update'), [
-            'token' => $notification->token,
-            'email' => $user->email,
-            'password' => 'password',
-            'password_confirmation' => 'password',
-        ]);
-
-        $response
-            ->assertSessionHasNoErrors()
-            ->assertRedirect(route('login'));
-
-        return true;
-    });
-});
-
-test('password cannot be reset with invalid token', function () {
-    $user = User::factory()->create();
-
-    $response = $this->post(route('password.update'), [
-        'token' => 'invalid-token',
-        'email' => $user->email,
-        'password' => 'newpassword123',
-        'password_confirmation' => 'newpassword123',
+    DB::table('sessions')->insert([
+        ['id' => $userSession, 'user_id' => $user->id, 'payload' => '', 'last_activity' => now()->timestamp],
+        ['id' => $guestSession, 'user_id' => null, 'payload' => '', 'last_activity' => now()->timestamp],
     ]);
 
-    $response->assertSessionHasErrors('email');
+    $this->artisan('questionforge:user:reset-password', ['email' => strtoupper($user->email)])
+        ->expectsQuestion('Kata sandi baru', 'replacement-test-password')
+        ->expectsQuestion('Ulangi kata sandi baru', 'replacement-test-password')
+        ->assertSuccessful();
+
+    $user->refresh();
+    expect(Hash::check('replacement-test-password', $user->password))->toBeTrue()
+        ->and(Hash::check('password', $user->password))->toBeFalse()
+        ->and($user->getRememberToken())->not->toBe($rememberToken);
+    $this->assertDatabaseMissing('sessions', ['id' => $userSession]);
+    $this->assertDatabaseHas('sessions', ['id' => $guestSession]);
+    Notification::assertNothingSent();
+});
+
+test('a password reset requires matching hidden inputs and an existing account', function () {
+    $user = User::factory()->create();
+    $previousHash = $user->password;
+
+    $this->artisan('questionforge:user:reset-password', ['email' => $user->email])
+        ->expectsQuestion('Kata sandi baru', 'replacement-test-password')
+        ->expectsQuestion('Ulangi kata sandi baru', 'mismatched-test-password')
+        ->assertFailed();
+
+    $this->artisan('questionforge:user:reset-password', ['email' => 'missing@example.test'])
+        ->assertFailed();
+
+    expect($user->refresh()->password)->toBe($previousHash);
+});
+
+test('account creation requires interactive password entry', function () {
+    $this->artisan('questionforge:user:create', [
+        'name' => 'Example user',
+        'email' => 'new@example.test',
+        '--no-interaction' => true,
+    ])
+        ->expectsOutput('Jalankan perintah ini melalui terminal interaktif untuk memasukkan kata sandi.')
+        ->assertFailed();
+
+    $this->assertDatabaseMissing('users', ['email' => 'new@example.test']);
 });

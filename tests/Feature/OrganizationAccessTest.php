@@ -8,7 +8,10 @@ use Illuminate\Support\Facades\Gate;
 use Inertia\Testing\AssertableInertia as Assert;
 
 test('an operator can provision an account and the first organization administrator', function () {
-    $this->artisan('questionforge:user:create', ['name' => 'School Admin', 'email' => 'Admin@Example.com'])->assertSuccessful();
+    $this->artisan('questionforge:user:create', ['name' => 'School Admin', 'email' => 'Admin@Example.com'])
+        ->expectsQuestion('Kata sandi baru', 'initial-test-password')
+        ->expectsQuestion('Ulangi kata sandi baru', 'initial-test-password')
+        ->assertSuccessful();
     $admin = User::query()->where('email', 'admin@example.com')->sole();
 
     $this->artisan('questionforge:organization:create', [
@@ -20,6 +23,12 @@ test('an operator can provision an account and the first organization administra
 
     expect($organization->roleOf($admin))->toBe(OrganizationRole::Administrator);
     $this->assertDatabaseCount('organization_users', 1);
+
+    $this->post(route('login.store'), [
+        'email' => $admin->email,
+        'password' => 'initial-test-password',
+    ])->assertRedirect(route('dashboard'));
+    $this->assertAuthenticatedAs($admin);
 });
 
 test('an organization cannot be provisioned with an unknown administrator or duplicate slug', function () {

@@ -165,7 +165,7 @@ terutama dalam menentukan kunci jawaban.
 
 ## FR-01 --- Authentication & Organization
 
--   Login, logout, password reset.
+-   Login, logout, dan reset kata sandi melalui administrator aplikasi.
 -   Pengelolaan profil pengguna.
 -   Organisasi/sekolah.
 -   Undangan atau penambahan anggota organisasi.

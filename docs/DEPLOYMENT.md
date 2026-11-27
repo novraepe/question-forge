@@ -81,12 +81,18 @@ After migrating, provision any required account and assign the first
 organization administrator.
 
 ```bash
-php artisan questionforge:user:create "Nama Admin" admin@example.test --no-interaction
+php artisan questionforge:user:create "Nama Admin" admin@example.test
 php artisan questionforge:organization:create "Nama Sekolah" admin@example.test --no-interaction
 ```
 
-The provisioned user sets a password through the Fortify password reset
-page. Configure the application mailer before onboarding users.
+The account creation command prompts for the initial password twice with
+hidden input. Users who forget their password contact the application
+administrator. A server operator can assign a new password through the
+same hidden prompts.
+
+```
+php artisan questionforge:user:reset-password admin@example.test
+```
 
 ## 5. Worker processes
 
