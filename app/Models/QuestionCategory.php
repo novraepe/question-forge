@@ -42,4 +42,10 @@ class QuestionCategory extends Model
     {
         return $this->hasMany(QuestionCategory::class, 'parent_id');
     }
+
+    /** @return HasMany<Question, $this> */
+    public function questions(): HasMany
+    {
+        return $this->hasMany(Question::class, 'category_id');
+    }
 }

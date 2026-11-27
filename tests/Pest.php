@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\QuestionType;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -47,4 +48,34 @@ expect()->extend('toBeOne', function () {
 function something()
 {
     // ..
+}
+
+function editorDocument(string $text): array
+{
+    return [
+        'type' => 'doc',
+        'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]]],
+    ];
+}
+
+function essayDraft(): array
+{
+    return [
+        'name' => 'Draf Matematika',
+        'question_type' => QuestionType::Essay->value,
+        'content_json' => editorDocument('Jelaskan jawaban Anda.'),
+        'general_feedback_json' => editorDocument('Tinjau kembali hasilnya.'),
+        'default_mark' => '2.5',
+        'penalty' => '0.33333',
+        'difficulty' => 'medium',
+        'bloom_level' => 'C3',
+        'config' => [
+            'response_format' => 'plain',
+            'response_required' => false,
+            'response_field_lines' => 15,
+            'attachments' => 2,
+            'grader_info' => 'Nilai penalaran dan contoh.',
+        ],
+        'answers' => [],
+    ];
 }

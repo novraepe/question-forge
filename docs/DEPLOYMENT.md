@@ -43,6 +43,7 @@ REDIS_PORT=6379
 REDIS_PASSWORD=
 
 FILESYSTEM_DISK=local
+QUESTION_MEDIA_DISK=local
 
 AI_DEFAULT_PROVIDER=openai_compatible
 AI_DEFAULT_MODEL=
@@ -95,6 +96,10 @@ php artisan questionforge:user:reset-password admin@example.test
 ```
 
 ## 5. Worker processes
+
+Run the Laravel scheduler to remove unattached question images after 24
+hours. Images attached to drafts remain subject to the application’s
+retention policy.
 
 Enable the PhpRedis PHP extension before switching the Laravel queue
 connection to Redis.

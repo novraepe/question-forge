@@ -9,6 +9,9 @@ use App\Http\Requests\Organizations\SaveSubjectRequest;
 use App\Models\Organization;
 use App\Models\Subject;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -47,7 +50,18 @@ class SubjectController extends Controller
 
     public function destroy(Organization $organization, Subject $subject): RedirectResponse
     {
-        $subject->delete();
+        DB::transaction(function () use ($organization, $subject): void {
+            $lockedOrganization = Organization::query()->lockForUpdate()->findOrFail($organization->id);
+            Gate::authorize('manage', $lockedOrganization);
+            $record = $lockedOrganization->subjects()->findOrFail($subject->id);
+
+            if ($record->questions()->exists()) {
+                throw ValidationException::withMessages(['subject' => 'Pindahkan soal yang memakai mata pelajaran ini terlebih dahulu.']);
+            }
+
+            $record->delete();
+        });
+
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Mata pelajaran dihapus.']);
 
         return to_route('organizations.subjects.index', $organization);

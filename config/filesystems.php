@@ -15,6 +15,8 @@ return [
 
     'default' => env('FILESYSTEM_DISK', 'local'),
 
+    'question_media_disk' => env('QUESTION_MEDIA_DISK', 'local'),
+
     /*
     |--------------------------------------------------------------------------
     | Filesystem Disks

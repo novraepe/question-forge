@@ -45,6 +45,18 @@ class Organization extends Model
         return $this->hasMany(QuestionCategory::class);
     }
 
+    /** @return HasMany<Question, $this> */
+    public function questions(): HasMany
+    {
+        return $this->hasMany(Question::class);
+    }
+
+    /** @return HasMany<QuestionMedia, $this> */
+    public function questionMedia(): HasMany
+    {
+        return $this->hasMany(QuestionMedia::class);
+    }
+
     public function roleOf(User $user): ?OrganizationRole
     {
         if ($this->status !== 'active') {

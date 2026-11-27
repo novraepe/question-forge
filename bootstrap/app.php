@@ -16,6 +16,12 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
+        $middleware->trimStrings(except: [
+            'content_json.*.text',
+            'general_feedback_json.*.text',
+            'answers.*.answer_json.*.text',
+            'answers.*.feedback_json.*.text',
+        ]);
 
         $middleware->web(append: [
             HandleAppearance::class,

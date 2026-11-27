@@ -58,6 +58,10 @@ class ManageQuestionCategories
                 throw ValidationException::withMessages(['category' => 'Pindahkan atau hapus subkategori terlebih dahulu.']);
             }
 
+            if ($record->questions()->exists()) {
+                throw ValidationException::withMessages(['category' => 'Pindahkan soal yang memakai kategori ini terlebih dahulu.']);
+            }
+
             $record->delete();
         });
     }

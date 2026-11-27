@@ -95,13 +95,14 @@ Unique constraint: `(organization_id, user_id)`.
   organization_id           FK                   Required tenant scope
   subject_id                FK nullable          
   category_id               FK nullable          
-  created_by                FK                   Author
+  created_by                FK nullable          Author
   name                      varchar              Question name
   question_type             varchar              Internal type key
   question_text             longtext             Sanitized HTML representation
-  content_json              json nullable        Tiptap document
-  config_json               json nullable        Type-specific settings
+  content_json              json                 Tiptap document
+  config_json               json                 Type-specific settings
   general_feedback          longtext nullable    Sanitized HTML
+  general_feedback_json     json nullable        Tiptap document
   default_mark              decimal(10,5)        Positive mark
   penalty                   decimal(10,5)        Moodle-compatible penalty
   difficulty                varchar nullable     easy/medium/hard
@@ -120,7 +121,7 @@ Unique constraint: `(organization_id, user_id)`.
 
   question_id             FK                      
 
-  answer_text             longtext                Sanitized HTML
+  answer_text             longtext                HTML for choices or plain text for short answer and true/false
 
   answer_json             json nullable           Rich editor structure
 
@@ -128,35 +129,39 @@ Unique constraint: `(organization_id, user_id)`.
                                                   percentage/fraction per
                                                   Moodle mapping
 
-  feedback                longtext nullable       
+  feedback                longtext nullable       Sanitized HTML
+  feedback_json           json nullable           Tiptap document
 
   sort_order              integer                 
 
   created_at / updated_at timestamps              
   -----------------------------------------------------------------------
 
-Do not assume answer fraction is always 0 or 100. Multiple-answer
-questions may use partial credit.
+Fractions are stored as percentages with up to five decimal places.
+For multiple-answer questions, at least two positive fractions must sum
+to 100% within a tolerance of 0.00005 percentage points. Negative
+fractions are separate. Short-answer questions require at least one
+answer worth 100%. Moodle-specific grade options are checked at export.
 
 ## `question_media`
 
   Field                     Type               Notes
   ------------------------- ------------------ -------------------------
   id                        UUID/ULID          PK
-  question_id               FK                 
-  uploaded_by               FK                 
+  organization_id           FK                 Owning organization
+  question_id               FK nullable        Empty while staged
+  uploaded_by               FK nullable
   disk                      varchar            Storage disk
   path                      varchar            Storage path
   original_name             varchar            Display metadata only
   mime_type                 varchar            Validated MIME
   size_bytes                bigint             
-  checksum                  varchar nullable   Integrity/dedup support
+  checksum                  char(64)           SHA-256
   created_at / updated_at   timestamps         
 
-If media must be referenced from answer/feedback content, use a
-generalized media-attachment relation or a documented polymorphic
-relation. Avoid assuming every media item belongs only to the question
-body.
+The prompt, choices, and feedback reference media IDs in their editor
+documents. Saving a draft attaches those uploads to the question.
+Uploads that remain unattached expire after 24 hours.
 
 ## `question_tags`
 

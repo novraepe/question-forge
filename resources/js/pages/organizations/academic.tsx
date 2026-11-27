@@ -216,7 +216,10 @@ function AcademicList({ kind, filters, records, parents = [] }: Props) {
                                                     errorField={
                                                         kind === 'categories'
                                                             ? 'category'
-                                                            : undefined
+                                                            : kind ===
+                                                                'subjects'
+                                                              ? 'subject'
+                                                              : undefined
                                                     }
                                                     name={record.name}
                                                     description="Data yang dihapus tidak dapat dipulihkan."

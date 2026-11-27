@@ -5,6 +5,7 @@ export type OrganizationSummary = {
 
 export type OrganizationContext = OrganizationSummary & {
     canManage: boolean;
+    canAuthor: boolean;
 };
 
 export type OrganizationRole = 'administrator' | 'teacher' | 'reviewer';

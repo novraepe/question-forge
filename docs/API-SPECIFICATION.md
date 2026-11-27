@@ -49,6 +49,24 @@ administrator cannot be removed or demoted.
 | PATCH/DELETE | `/organizations/{org}/categories/{category}` | Update/delete a category |
 | GET/POST | `/organizations/{org}/tags` | List/create tags (Sprint 3) |
 
+### Question editor (Sprint 2)
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | `/organizations/{org}/questions` | List accessible drafts |
+| GET | `/organizations/{org}/questions/create` | Open the authoring form |
+| POST | `/organizations/{org}/questions` | Create a validated draft |
+| GET | `/organizations/{org}/questions/{question}/edit` | Open an editable draft |
+| PATCH | `/organizations/{org}/questions/{question}` | Save a versioned edit |
+| POST | `/organizations/{org}/questions/preview` | Validate and preview an unsaved draft |
+| POST | `/organizations/{org}/questions/{question}/preview` | Preview changes to an existing draft |
+| POST | `/organizations/{org}/question-media` | Upload a private image |
+| GET | `/organizations/{org}/question-media/{questionMedia}` | Read an authorized image |
+
+The update request includes the draft version received from the editor.
+Preview and save apply the same content and grading validation. Preview
+does not create or update a draft.
+
 ### Question Bank
 
   Method   Route                                        Purpose

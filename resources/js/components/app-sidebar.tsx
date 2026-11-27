@@ -3,6 +3,7 @@ import {
     BookOpen,
     Building2,
     CalendarDays,
+    FileQuestion,
     FolderTree,
     LayoutGrid,
     Users,
@@ -24,6 +25,7 @@ import { show } from '@/routes/organizations';
 import { index as academicYears } from '@/routes/organizations/academic-years';
 import { index as categories } from '@/routes/organizations/categories';
 import { index as memberships } from '@/routes/organizations/memberships';
+import { index as drafts } from '@/routes/organizations/questions';
 import { index as subjects } from '@/routes/organizations/subjects';
 import type { NavItem } from '@/types';
 
@@ -34,7 +36,7 @@ export function AppSidebar() {
     ];
 
     if (organizationContext) {
-        const { id, canManage } = organizationContext;
+        const { id, canManage, canAuthor } = organizationContext;
 
         mainNavItems.push(
             { title: 'Ringkasan', href: show(id), icon: LayoutGrid },
@@ -46,6 +48,14 @@ export function AppSidebar() {
             { title: 'Mata pelajaran', href: subjects(id), icon: BookOpen },
             { title: 'Kategori soal', href: categories(id), icon: FolderTree },
         );
+
+        if (canAuthor) {
+            mainNavItems.push({
+                title: 'Draf soal',
+                href: drafts(id),
+                icon: FileQuestion,
+            });
+        }
 
         if (canManage) {
             mainNavItems.push({

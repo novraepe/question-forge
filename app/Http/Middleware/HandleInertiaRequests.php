@@ -48,7 +48,7 @@ class HandleInertiaRequests extends Middleware
         ];
     }
 
-    /** @return array{id: string, name: string, canManage: bool}|null */
+    /** @return array{id: string, name: string, canManage: bool, canAuthor: bool}|null */
     private function organizationContext(Request $request): ?array
     {
         $organization = $request->route('organization');
@@ -64,6 +64,7 @@ class HandleInertiaRequests extends Middleware
             'id' => $organization->id,
             'name' => $organization->name,
             'canManage' => $role === OrganizationRole::Administrator,
+            'canAuthor' => in_array($role, [OrganizationRole::Administrator, OrganizationRole::Teacher], true),
         ];
     }
 }
