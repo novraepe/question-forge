@@ -17,12 +17,15 @@ export type ExportStatus = keyof typeof exportStatuses;
 
 export type ExportSummary = {
     id: string;
+    format: 'moodle_xml' | 'moodle_mbz';
     mode: keyof typeof exportModes;
     status: ExportStatus;
     question_count: number;
     created_at: string;
     expires_at: string | null;
 };
+
+export type MoodleCourse = { id: number; name: string };
 
 export type ExportIssue = {
     question_id: string | null;

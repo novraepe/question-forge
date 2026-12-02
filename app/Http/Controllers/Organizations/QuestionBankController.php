@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Organizations;
 
+use App\Actions\MoodleExport\ManageMoodleExports;
+use App\Actions\MoodleExport\MoodleQuizSettings;
 use App\Actions\QuestionBank\DuplicateQuestion;
 use App\Actions\QuestionBank\ManageQuestionBank;
 use App\Actions\QuestionBank\QuestionBankFilters;
@@ -24,7 +26,7 @@ use Inertia\Response;
 
 class QuestionBankController extends Controller
 {
-    public function index(FilterQuestionsRequest $request, Organization $organization, QuestionBankFilters $bankFilters): Response
+    public function index(FilterQuestionsRequest $request, Organization $organization, QuestionBankFilters $bankFilters, MoodleQuizSettings $moodle): Response
     {
         $user = $request->user();
         $role = $organization->roleOf($user);
@@ -41,15 +43,17 @@ class QuestionBankController extends Controller
         }
 
         $query = $bankFilters->apply(clone $visible, $filters);
+        $moodleCourses = $reviewQueue ? [] : $moodle->courses($organization, $user);
+        $packageQuery = clone $query;
 
         return Inertia::render('organizations/questions/index', [
             'questions' => $query->with(['subject:id,name', 'category:id,name', 'author:id,name', 'tags:question_tags.id,name'])
                 ->paginate(15, [
                     'id', 'name', 'created_by', 'subject_id', 'category_id', 'question_type',
-                    'status', 'difficulty', 'bloom_level', 'updated_at',
+                    'status', 'difficulty', 'bloom_level', 'default_mark', 'version', 'updated_at',
                 ])
                 ->through(fn (Question $question): array => [
-                    ...$question->only(['id', 'name', 'question_type', 'status', 'difficulty', 'bloom_level']),
+                    ...$question->only(['id', 'name', 'question_type', 'status', 'difficulty', 'bloom_level', 'default_mark', 'version']),
                     'subject' => $question->subject?->name,
                     'category' => $question->category?->name,
                     'author' => $question->author?->name,
@@ -66,6 +70,17 @@ class QuestionBankController extends Controller
                 ->orderBy('name')->get(['id', 'name']),
             'reviewQueue' => $reviewQueue,
             'requiresReview' => $organization->requiresQuestionReview(),
+            'moodleCourses' => $moodleCourses,
+            'moodleQuizQuestions' => Inertia::optional(function () use ($moodleCourses, $packageQuery): array {
+                if ($moodleCourses === []) {
+                    return ['questions' => [], 'overLimit' => false];
+                }
+
+                $items = $packageQuery->limit(ManageMoodleExports::MaxQuestions + 1)->get(['id', 'name', 'default_mark', 'version']);
+                $overLimit = $items->count() > ManageMoodleExports::MaxQuestions;
+
+                return ['questions' => $overLimit ? [] : $items, 'overLimit' => $overLimit];
+            }),
         ]);
     }
 

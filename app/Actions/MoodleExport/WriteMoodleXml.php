@@ -38,7 +38,7 @@ class WriteMoodleXml
 
     /**
      * @param  array{type: QuestionType, category: string, attributes: array<string, mixed>, answers: list<array<string, mixed>>, tags: list<string>, assets: array<string, string>, warnings: list<array{question_id: string|null, name: string|null, field: string, message: string}>}  $question
-     * @return array{type: string, name: string, category: string, fractions: list<string>, settings: array<string, string>}
+     * @return array{type: string, name: string, category: string, fractions: list<string>, settings: array<string, string>, pairs: list<array{left: string, right: string}>}
      */
     public function question(XMLWriter $xml, array $question): array
     {
@@ -63,6 +63,7 @@ class WriteMoodleXml
                     'answernumbering' => 'abc',
                 ],
                 QuestionType::ShortAnswer => ['usecase' => $config['case_sensitive'] ? '1' : '0'],
+                QuestionType::Matching => ['shuffleanswers' => $config['shuffle_answers'] ? 'true' : 'false'],
                 QuestionType::Essay => [
                     'responseformat' => $config['response_format'],
                     'responserequired' => $config['response_required'] ? '1' : '0',
@@ -80,6 +81,14 @@ class WriteMoodleXml
 
         if ($type === QuestionType::Essay) {
             $this->field($xml, 'graderinfo', $config['grader_info'] ?? '', 'plain_text');
+        }
+
+        foreach ($config['matching_pairs'] ?? [] as $pair) {
+            $xml->startElement('subquestion');
+            $xml->writeAttribute('format', 'plain_text');
+            $xml->writeElement('text', $pair['left']);
+            $this->field($xml, 'answer', $pair['right']);
+            $xml->endElement();
         }
 
         foreach ($question['answers'] as $answer) {
@@ -107,6 +116,7 @@ class WriteMoodleXml
         return [
             'type' => $moodleType, 'name' => $fields['name'], 'category' => $question['category'],
             'fractions' => array_column($question['answers'], 'fraction'), 'settings' => $settings,
+            'pairs' => $config['matching_pairs'] ?? [],
         ];
     }
 
@@ -117,6 +127,7 @@ class WriteMoodleXml
             QuestionType::TrueFalse => 'truefalse',
             QuestionType::ShortAnswer => 'shortanswer',
             QuestionType::Essay => 'essay',
+            QuestionType::Matching => 'matching',
         };
     }
 

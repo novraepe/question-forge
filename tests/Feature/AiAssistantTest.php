@@ -1,5 +1,7 @@
 <?php
 
+use App\Actions\Ai\AiGeneration;
+use App\Jobs\ProcessAiGenerationPart;
 use App\Jobs\ProcessAiJob;
 use App\Models\AiJob;
 use App\Models\OrganizationRole;
@@ -9,6 +11,7 @@ use App\Models\QuestionMedia;
 use App\Models\QuestionType;
 use App\Models\Subject;
 use Illuminate\Http\Client\Request;
+use Illuminate\Queue\WorkerOptions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -404,4 +407,475 @@ test('the retention command clears old payloads and keeps usage and draft refere
         ->and($old->fresh()->input_tokens)->toBe(90)
         ->and($old->fresh()->accepted[0])->toBe($question->id)
         ->and($recent->fresh()->input_payload)->toBe(['topic' => 'new']);
+});
+
+function aiCompositionInput(Subject $subject, array $rows): array
+{
+    $input = aiGenerationInput($subject);
+    unset($input['question_type'], $input['count']);
+
+    return [...$input, 'composition' => $rows];
+}
+
+function aiCompositionRow(string $type, string $difficulty, string $level, int $count): array
+{
+    return ['question_type' => $type, 'difficulty' => $difficulty, 'cognitive_level' => $level, 'count' => $count];
+}
+
+test('AI generation keeps the requested number of options when a multiple-choice draft is saved', function (QuestionType $type) {
+    $teacher = OrganizationUser::factory()->create();
+    $organization = $teacher->organization;
+    $subject = Subject::factory()->for($organization)->create();
+    $fractions = $type === QuestionType::MultipleChoiceSingle ? [100, 0, 0, 0, 0] : [50, 50, 0, 0, 0];
+    $answers = array_map(fn (int $index): array => [
+        'text' => 'Jawaban '.($index + 1),
+        'fraction' => $fractions[$index],
+        'feedback' => null,
+    ], array_keys($fractions));
+    fakeAiResult(configureAiAssistant(), ['questions' => [
+        aiGeneratedQuestion(['question_type' => $type->value, 'answers' => $answers]),
+    ]]);
+    $input = aiCompositionInput($subject, [
+        [...aiCompositionRow($type->value, 'medium', 'lots', 1), 'option_count' => '5'],
+    ]);
+
+    $this->actingAs($teacher->user)->post(route('organizations.ai.store', $organization), $input)->assertRedirect();
+    $job = $organization->aiJobs()->sole();
+    expect($job->input_payload['composition'][0]['option_count'])->toBe(5)
+        ->and($job->status)->toBe('completed');
+    Http::assertSent(fn (Request $request): bool => json_decode($request['messages'][1]['content'], true)['option_count'] === 5);
+    $this->get(route('organizations.ai.show', [$organization, $job]))
+        ->assertInertia(fn (Assert $page) => $page->where('job.progress.rows.0.option_count', 5));
+    $this->post(route('organizations.ai.candidates.bulk-draft', [$organization, $job]), ['candidate_indices' => [0]])
+        ->assertRedirect();
+
+    $question = $organization->questions()->sole();
+    expect($question->answers()->orderBy('sort_order')->pluck('fraction')->map(fn (string $fraction): int => (int) $fraction)->all())
+        ->toBe($fractions);
+})->with([QuestionType::MultipleChoiceSingle, QuestionType::MultipleChoiceMultiple]);
+
+test('AI results with too few options fail their part and retain the option count on retry', function () {
+    $teacher = OrganizationUser::factory()->create();
+    $organization = $teacher->organization;
+    $subject = Subject::factory()->for($organization)->create();
+    $url = configureAiAssistant();
+    $response = fn (int $count): array => [
+        'choices' => [['finish_reason' => 'stop', 'message' => ['content' => json_encode(['questions' => [
+            aiGeneratedQuestion([
+                'question_type' => 'multiple_choice_single',
+                'answers' => array_map(fn (int $index): array => [
+                    'text' => "Jawaban {$index}", 'fraction' => $index === 1 ? 100 : 0, 'feedback' => null,
+                ], range(1, $count)),
+            ]),
+        ]], JSON_THROW_ON_ERROR)]]],
+    ];
+    Http::fake([$url => Http::sequence()->push($response(4))->push($response(5))]);
+    $input = aiCompositionInput($subject, [
+        [...aiCompositionRow('multiple_choice_single', 'medium', 'lots', 1), 'option_count' => 5],
+    ]);
+
+    $this->actingAs($teacher->user)->post(route('organizations.ai.store', $organization), $input)->assertRedirect();
+    $job = $organization->aiJobs()->sole();
+    expect($job->status)->toBe('failed')->and($job->output_payload)->toBeNull();
+    $this->get(route('organizations.ai.show', [$organization, $job]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('job.progress.rows.0.errors.0', 'AI menghasilkan 4 opsi. Jumlah yang diminta adalah 5.')
+            ->where('job.progress.can_retry', true));
+
+    $this->post(route('organizations.ai.retry', [$organization, $job]))->assertRedirect();
+    expect($job->refresh()->status)->toBe('completed')
+        ->and($job->output_payload['candidates'][0]['draft']['answers'])->toHaveCount(5);
+    Http::assertSentCount(2);
+});
+
+test('invalid option counts are rejected before AI generation', function (string $type, int $count) {
+    Queue::fake();
+    $teacher = OrganizationUser::factory()->create();
+    $subject = Subject::factory()->for($teacher->organization)->create();
+    $input = aiCompositionInput($subject, [
+        [...aiCompositionRow($type, 'medium', 'lots', 1), 'option_count' => $count],
+    ]);
+
+    $this->actingAs($teacher->user)->postJson(route('organizations.ai.store', $teacher->organization), $input)
+        ->assertJsonValidationErrors('composition.0.option_count');
+    $this->assertDatabaseCount('ai_jobs', 0);
+    Queue::assertNothingPushed();
+})->with([
+    'essay with an option count' => ['essay', 5],
+    'too few options for multiple answers' => ['multiple_choice_multiple', 2],
+    'more choices than the editor supports' => ['multiple_choice_single', 13],
+]);
+
+test('generation uses exact Bloom and difficulty marks and saves them in individual and bulk drafts', function () {
+    $teacher = OrganizationUser::factory()->create();
+    $organization = $teacher->organization;
+    $subject = Subject::factory()->for($organization)->create();
+    $url = configureAiAssistant('openai_compatible');
+    fakeAiResult($url, ['questions' => [
+        aiGeneratedQuestion(['name' => 'Soal C4', 'question_type' => 'essay', 'bloom_level' => 'C4']),
+        aiGeneratedQuestion(['name' => 'Soal C5', 'question_type' => 'essay', 'bloom_level' => 'C5']),
+        aiGeneratedQuestion(['name' => 'Soal C6', 'question_type' => 'essay', 'bloom_level' => 'C6', 'default_mark' => 2]),
+    ]]);
+    $input = [
+        ...aiCompositionInput($subject, [aiCompositionRow('essay', 'medium', 'hots', 3)]),
+        'mark_rules' => ['medium' => ['C4' => '3', 'C5' => '4.125', 'C6' => ''], 'hard' => ['C6' => '8']],
+    ];
+
+    $this->actingAs($teacher->user)->post(route('organizations.ai.store', $organization), $input)->assertRedirect();
+    $job = $organization->aiJobs()->sole();
+    $jobRoute = [$organization, $job];
+
+    expect($job->input_payload['mark_rules'])->toBe([
+        'medium' => ['C4' => '3', 'C5' => '4.125'],
+        'hard' => ['C6' => '8'],
+    ]);
+    Http::assertNotSent(fn (Request $request): bool => str_contains($request['messages'][1]['content'], 'mark_rules'));
+    $this->get(route('organizations.ai.show', $jobRoute))->assertInertia(fn (Assert $page) => $page
+        ->where('job.candidates.0.default_mark', '3')
+        ->where('job.candidates.1.default_mark', '4.125')
+        ->where('job.candidates.2.default_mark', '2'));
+
+    $this->post(route('organizations.ai.candidates.store', [...$jobRoute, 0]), $job->output_payload['candidates'][0]['draft'])
+        ->assertRedirect();
+    $this->post(route('organizations.ai.candidates.bulk-draft', $jobRoute), ['candidate_indices' => [1, 2]])
+        ->assertRedirect();
+
+    expect($organization->questions()->orderBy('name')->get()->pluck('default_mark', 'name')->all())->toBe([
+        'Soal C4' => '3.00000',
+        'Soal C5' => '4.12500',
+        'Soal C6' => '2.00000',
+    ]);
+});
+
+test('generation rejects invalid mark rules before enqueuing work', function (array $markRules, string $field) {
+    Queue::fake();
+    $teacher = OrganizationUser::factory()->create();
+    $organization = $teacher->organization;
+    $subject = Subject::factory()->for($organization)->create();
+    $input = [
+        ...aiCompositionInput($subject, [aiCompositionRow('essay', 'medium', 'hots', 1)]),
+        'mark_rules' => $markRules,
+    ];
+
+    $this->actingAs($teacher->user)->postJson(route('organizations.ai.store', $organization), $input)
+        ->assertJsonValidationErrors($field);
+    $this->assertDatabaseCount('ai_jobs', 0);
+    Queue::assertNothingPushed();
+})->with([
+    'unknown difficulty' => [['expert' => ['C1' => '1']], 'mark_rules'],
+    'unknown Bloom level' => [['easy' => ['C7' => '1']], 'mark_rules.easy'],
+    'excess decimal digits' => [['easy' => ['C1' => '0.123456']], 'mark_rules.easy.C1'],
+    'zero mark' => [['easy' => ['C1' => '0']], 'mark_rules.easy.C1'],
+    'above maximum' => [['easy' => ['C1' => '100000']], 'mark_rules.easy.C1'],
+    'text mark' => [['easy' => ['C1' => 'satu']], 'mark_rules.easy.C1'],
+]);
+
+test('a 40-question mixed composition uses bounded database jobs and one unit of request quota', function () {
+    $teacher = OrganizationUser::factory()->create();
+    $organization = $teacher->organization;
+    $subject = Subject::factory()->for($organization)->create();
+    $url = configureAiAssistant('openai_compatible');
+    config()->set('queue.default', 'database');
+    Http::fake([$url => function (Request $request) {
+        $context = json_decode($request['messages'][1]['content'], true, flags: JSON_THROW_ON_ERROR);
+        $questions = [];
+        foreach (range($context['first_question_number'], $context['first_question_number'] + $context['count'] - 1) as $number) {
+            $question = aiGeneratedQuestion([
+                'name' => "Soal {$number}", 'question_type' => $context['question_type'],
+                'difficulty' => $context['difficulty'], 'bloom_level' => $context['allowed_bloom_levels'][0],
+            ]);
+            if ($context['question_type'] === 'matching') {
+                $question['matching_pairs'] = [
+                    ['left' => 'Indonesia', 'right' => 'Jakarta'],
+                    ['left' => 'Thailand', 'right' => 'Bangkok'],
+                    ['left' => 'Filipina', 'right' => 'Manila'],
+                ];
+            }
+            $questions[] = $question;
+        }
+
+        return Http::response([
+            'choices' => [['finish_reason' => 'stop', 'message' => ['content' => json_encode(['questions' => $questions], JSON_THROW_ON_ERROR)]]],
+            'usage' => ['prompt_tokens' => 120, 'completion_tokens' => 60],
+        ]);
+    }]);
+
+    $input = aiCompositionInput($subject, [
+        aiCompositionRow('essay', 'hard', 'lots', 17),
+        aiCompositionRow('matching', 'easy', 'hots', 23),
+    ]);
+    $submit = route('organizations.ai.store', $organization);
+    $this->actingAs($teacher->user)->post($submit, $input)->assertRedirect();
+    $this->post($submit, $input)->assertRedirect();
+    $job = $organization->aiJobs()->sole();
+    $this->assertDatabaseCount('jobs', 9);
+    Http::assertNothingSent();
+
+    $queue = Queue::connection('database');
+    while ($queued = $queue->pop('ai')) {
+        $queued->fire();
+        $queued->delete();
+    }
+    Http::assertSentCount(9);
+    Http::assertNotSent(function (Request $request): bool {
+        $context = json_decode($request['messages'][1]['content'], true, flags: JSON_THROW_ON_ERROR);
+
+        return $context['count'] > 5 || str_contains($request['messages'][1]['content'], 'guru@example.test');
+    });
+    $job->refresh();
+    expect($job->status)->toBe('completed')
+        ->and($job->input_tokens)->toBe(1080)
+        ->and($job->output_tokens)->toBe(540)
+        ->and($job->output_payload['candidates'])->toHaveCount(40);
+    $this->get(route('organizations.ai.show', [$organization, $job]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('job.progress.total', 40)
+            ->where('job.progress.rows.0.completed', 17)
+            ->where('job.progress.rows.1.completed', 23)
+            ->where('job.candidates.16.bloom_level', 'C1')
+            ->where('job.candidates.17.difficulty', 'easy')
+            ->where('job.candidates.17.bloom_level', 'C4')
+            ->where('job.candidates.39.name', 'Soal 40'));
+    $this->get(route('organizations.ai.index', $organization))
+        ->assertInertia(fn (Assert $page) => $page->where('usage.user.jobs', 1)->where('usage.organization.jobs', 1));
+
+    $candidate = [$organization, $job, 17];
+    $this->get(route('organizations.ai.candidates.edit', $candidate))
+        ->assertInertia(fn (Assert $page) => $page->where('question.config.matching_pairs.0.right', 'Jakarta'));
+    $draft = $job->output_payload['candidates'][17]['draft'];
+    $this->postJson(route('organizations.ai.candidates.preview', $candidate), $draft)
+        ->assertOk()->assertJsonPath('config_json.matching_pairs.2.left', 'Filipina');
+    $indices = range(0, 39);
+    $bulk = route('organizations.ai.candidates.bulk-draft', [$organization, $job]);
+    $this->post($bulk, ['candidate_indices' => $indices])
+        ->assertRedirect(route('organizations.ai.show', [$organization, $job]))
+        ->assertInertiaFlash('aiBulkDraft', ['saved' => $indices, 'already_saved' => [], 'skipped' => []]);
+    $saved = $organization->questions()->findOrFail($job->refresh()->accepted[17]);
+    expect($saved->config_json['matching_pairs'])->toBe($draft['config']['matching_pairs'])
+        ->and($saved->config_json['shuffle_answers'])->toBeTrue();
+    $this->post(route('organizations.ai.candidates.store', $candidate), $draft)
+        ->assertRedirect(route('organizations.questions.show', [$organization, $saved]));
+    $this->post($bulk, ['candidate_indices' => $indices])
+        ->assertInertiaFlash('aiBulkDraft', ['saved' => [], 'already_saved' => $indices, 'skipped' => []]);
+    expect($organization->questions()->count())->toBe(40)
+        ->and($organization->questions()->where('status', 'draft')->count())->toBe(40);
+});
+
+test('bulk drafting saves selected available candidates while generation continues', function () {
+    $teacher = OrganizationUser::factory()->create();
+    $organization = $teacher->organization;
+    $candidate = ['draft' => essayDraft(), 'warnings' => ['Periksa konteks soal.'], 'errors' => []];
+    $job = AiJob::factory()->for($organization)->create([
+        'user_id' => $teacher->user_id,
+        'status' => 'processing',
+        'generation_parts' => [],
+        'output_payload' => ['candidates' => [
+            1 => [...$candidate, 'draft' => [...essayDraft(), 'name' => '']],
+            3 => [...$candidate, 'draft' => [...essayDraft(), 'name' => 'Draf sebelumnya']],
+            5 => $candidate,
+            6 => [...$candidate, 'draft' => [...essayDraft(), 'name' => 'Tidak dipilih']],
+        ]],
+    ]);
+    $show = route('organizations.ai.show', [$organization, $job]);
+    $bulk = route('organizations.ai.candidates.bulk-draft', [$organization, $job]);
+    $this->actingAs($teacher->user)->post(route('organizations.ai.candidates.store', [$organization, $job, 3]), [
+        ...essayDraft(), 'name' => 'Draf sebelumnya',
+    ])->assertRedirect();
+
+    $this->post($bulk, [
+        'candidate_indices' => [1, 3, 5, 0],
+        'drafts' => [5 => [...essayDraft(), 'name' => 'Nama dari pengguna']],
+    ])->assertRedirect($show)
+        ->assertInertiaFlash('aiBulkDraft.saved', [5])
+        ->assertInertiaFlash('aiBulkDraft.already_saved', [3])
+        ->assertInertiaFlash('aiBulkDraft.skipped.0.index', 1)
+        ->assertInertiaFlash('aiBulkDraft.skipped.0.errors.0')
+        ->assertInertiaFlash('aiBulkDraft.skipped.1', ['index' => 0, 'errors' => ['Kandidat sudah tidak tersedia.']]);
+
+    expect($organization->questions()->orderBy('name')->pluck('name')->all())->toBe(['Draf Matematika', 'Draf sebelumnya']);
+    $job->refresh();
+    expect($job->status)->toBe('processing');
+    $this->get($show)->assertInertia(fn (Assert $page) => $page
+        ->where('job.candidates.2.index', 5)
+        ->where('job.candidates.2.question_id', $job->accepted[5])
+        ->where('job.candidates.3.question_id', null));
+});
+
+test('bulk drafting validates candidate indices and scopes jobs to the teacher and organization', function () {
+    $teacher = OrganizationUser::factory()->create();
+    $organization = $teacher->organization;
+    $colleague = OrganizationUser::factory()->for($organization)->create();
+    $foreign = OrganizationUser::factory()->create();
+    $candidate = ['draft' => essayDraft(), 'warnings' => [], 'errors' => []];
+    $job = AiJob::factory()->for($organization)->create([
+        'user_id' => $teacher->user_id, 'status' => 'completed',
+        'output_payload' => ['candidates' => [$candidate]],
+    ]);
+    $bulk = route('organizations.ai.candidates.bulk-draft', [$organization, $job]);
+
+    $this->actingAs($colleague->user)->postJson($bulk, ['candidate_indices' => [0]])->assertNotFound();
+    $this->actingAs($foreign->user)->postJson(route('organizations.ai.candidates.bulk-draft', [$foreign->organization, $job]), [
+        'candidate_indices' => [0],
+    ])->assertNotFound();
+    $this->actingAs($teacher->user);
+    foreach ([[0, 0], [-1], [40], ['0.5']] as $indices) {
+        $this->postJson($bulk, ['candidate_indices' => $indices])->assertUnprocessable();
+    }
+    $this->postJson($bulk, ['candidate_indices' => [1 => 0]])->assertJsonValidationErrors('candidate_indices');
+    $this->postJson($bulk, ['candidate_indices' => range(0, 40)])->assertJsonValidationErrors('candidate_indices');
+    $job->update(['task' => 'rewrite']);
+    $this->postJson($bulk, ['candidate_indices' => [0]])->assertNotFound();
+    expect($organization->questions()->count())->toBe(0);
+});
+
+test('composition validation rejects invalid totals and allocations before creating a request', function (array $rows, string $field) {
+    $teacher = OrganizationUser::factory()->create();
+    $organization = $teacher->organization;
+    $subject = Subject::factory()->for($organization)->create();
+    $url = configureAiAssistant();
+    Http::fake([$url => Http::response()]);
+    $this->actingAs($teacher->user)->postJson(route('organizations.ai.store', $organization), aiCompositionInput($subject, $rows))
+        ->assertUnprocessable()->assertJsonValidationErrors($field);
+    $this->assertDatabaseCount('ai_jobs', 0);
+    Http::assertNothingSent();
+})->with([
+    'over forty' => [[aiCompositionRow('essay', 'easy', 'lots', 40), aiCompositionRow('essay', 'easy', 'hots', 1)], 'composition'],
+    'no rows' => [[], 'composition'],
+    'duplicate combination' => [[aiCompositionRow('essay', 'easy', 'lots', 1), aiCompositionRow('essay', 'easy', 'lots', 2)], 'composition.1.question_type'],
+    'zero questions' => [[aiCompositionRow('essay', 'easy', 'lots', 0)], 'composition.0.count'],
+    'invalid difficulty' => [[aiCompositionRow('essay', 'simple', 'lots', 1)], 'composition.0.difficulty'],
+    'invalid cognitive level' => [[aiCompositionRow('essay', 'easy', 'C2', 1)], 'composition.0.cognitive_level'],
+]);
+
+test('completed parts keep their indexes while failed parts are retried and cancelled work stays stopped', function (bool $retry) {
+    $teacher = OrganizationUser::factory()->create();
+    $organization = $teacher->organization;
+    $subject = Subject::factory()->for($organization)->create();
+    $url = configureAiAssistant('openai_compatible');
+    Queue::fake();
+    $valid = aiGeneratedQuestion(['question_type' => 'essay', 'bloom_level' => 'C5']);
+    $response = fn (array $questions): array => [
+        'choices' => [['finish_reason' => 'stop', 'message' => ['content' => json_encode(compact('questions'), JSON_THROW_ON_ERROR)]]],
+        'usage' => ['prompt_tokens' => 120, 'completion_tokens' => 60],
+    ];
+    Http::fake([$url => function (Request $request) use ($valid, $response) {
+        $context = json_decode($request['messages'][1]['content'], true, flags: JSON_THROW_ON_ERROR);
+        $question = [...$valid, 'difficulty' => $context['difficulty']];
+        if ($context['first_question_number'] === 1 && Http::recorded()->count() === 1) {
+            $question['bloom_level'] = 'C3';
+        }
+
+        return Http::response($response([$question]));
+    }]);
+
+    $this->actingAs($teacher->user)->post(route('organizations.ai.store', $organization), [
+        ...aiCompositionInput($subject, [
+            aiCompositionRow('essay', 'medium', 'hots', 1),
+            aiCompositionRow('essay', 'hard', 'hots', 1),
+        ]),
+        'mark_rules' => ['medium' => ['C5' => '3'], 'hard' => ['C5' => '7']],
+    ])->assertRedirect();
+    $job = $organization->aiJobs()->sole();
+    $work = Queue::pushed(ProcessAiGenerationPart::class);
+    $second = $work[1];
+    $first = $work[0];
+    $generation = app(AiGeneration::class);
+
+    // Simulate a later slot completing first.
+    $second->handle($generation);
+    $draft = $job->refresh()->output_payload['candidates'][1]['draft'];
+    $args = [$organization, $job, 1];
+    $this->get(route('organizations.ai.show', [$organization, $job]))
+        ->assertInertia(fn (Assert $page) => $page->where('job.candidates.0.index', 1)->where('job.status', 'processing'));
+    $this->post(route('organizations.ai.candidates.store', $args), $draft)->assertRedirect();
+
+    if (! $retry) {
+        $this->from(route('organizations.ai.show', [$organization, $job]))
+            ->post(route('organizations.ai.cancel', [$organization, $job]))->assertRedirect();
+        $first->handle($generation);
+        expect($job->refresh()->status)->toBe('cancelled');
+        Http::assertSentCount(1);
+    } else {
+        $first->handle($generation);
+        expect($job->refresh()->status)->toBe('completed_with_warnings')
+            ->and(array_keys($job->output_payload['candidates']))->toBe([1]);
+        $this->post(route('organizations.ai.retry', [$organization, $job]))->assertRedirect();
+        $first->failed(null); // A message from the original attempt must not touch the new round.
+        Queue::pushed(ProcessAiGenerationPart::class)->last()->handle($generation);
+        $second->handle($generation);
+        expect($job->refresh()->status)->toBe('completed')
+            ->and(array_keys($job->output_payload['candidates']))->toBe([0, 1])
+            ->and($job->output_payload['candidates'][0]['draft']['default_mark'])->toBe('3')
+            ->and($job->output_payload['candidates'][1]['draft']['default_mark'])->toBe('7')
+            ->and($job->input_tokens)->toBe(360);
+        Http::assertSentCount(3);
+    }
+
+    $question = $organization->questions()->sole();
+    $this->post(route('organizations.ai.candidates.store', $args), $draft)
+        ->assertRedirect(route('organizations.questions.show', [$organization, $question]));
+})->with(['retry' => true, 'cancel' => false]);
+
+test('a part fails when the provider returns a different count type or difficulty', function (array $changes, int $returned) {
+    $teacher = OrganizationUser::factory()->create();
+    $organization = $teacher->organization;
+    $subject = Subject::factory()->for($organization)->create();
+    $url = configureAiAssistant('openai_compatible');
+    fakeAiResult($url, ['questions' => array_fill(0, $returned, aiGeneratedQuestion([
+        'question_type' => 'essay', ...$changes,
+    ]))]);
+
+    $this->actingAs($teacher->user)->post(route('organizations.ai.store', $organization), aiCompositionInput($subject, [
+        aiCompositionRow('essay', 'medium', 'lots', 2),
+    ]))->assertRedirect();
+
+    $job = $organization->aiJobs()->sole();
+    expect($job->status)->toBe('failed')
+        ->and($job->output_payload)->toBeNull()
+        ->and($job->input_tokens)->toBe(120);
+    $this->get(route('organizations.ai.show', [$organization, $job]))
+        ->assertInertia(fn (Assert $page) => $page->where('job.progress.rows.0.failed', 2)->where('job.progress.can_retry', true));
+
+    $this->post(route('organizations.ai.retry', [$organization, $job]))->assertRedirect();
+    $this->postJson(route('organizations.ai.retry', [$organization, $job]))->assertUnprocessable();
+    Http::assertSentCount(2);
+})->with([
+    'count' => [[], 1],
+    'type' => [['question_type' => 'short_answer'], 2],
+    'difficulty' => [['difficulty' => 'hard'], 2],
+]);
+
+test('a temporary provider failure retries only its part on the database queue', function () {
+    $teacher = OrganizationUser::factory()->create();
+    $organization = $teacher->organization;
+    $subject = Subject::factory()->for($organization)->create();
+    $url = configureAiAssistant('openai_compatible');
+    config()->set('queue.default', 'database');
+    Http::fakeSequence($url)
+        ->pushStatus(429)
+        ->push([
+            'choices' => [['finish_reason' => 'stop', 'message' => [
+                'content' => json_encode(['questions' => [aiGeneratedQuestion(['question_type' => 'essay'])]], JSON_THROW_ON_ERROR),
+            ]]],
+        ]);
+
+    $this->actingAs($teacher->user)->post(route('organizations.ai.store', $organization), aiCompositionInput($subject, [
+        aiCompositionRow('essay', 'medium', 'lots', 1),
+    ]))->assertRedirect();
+    $job = $organization->aiJobs()->sole();
+    $worker = app('queue.worker');
+    $options = new WorkerOptions(sleep: 0);
+
+    $worker->runNextJob('database', 'ai', $options);
+    expect($job->refresh()->status)->toBe('processing')
+        ->and($job->output_payload)->toBeNull();
+    $this->assertDatabaseHas('jobs', ['queue' => 'ai', 'attempts' => 1]);
+
+    $this->travel(6)->seconds();
+    $worker->runNextJob('database', 'ai', $options);
+    $this->travelBack();
+    expect($job->refresh()->status)->toBe('completed')
+        ->and($job->output_payload['candidates'])->toHaveCount(1);
+    $this->assertDatabaseCount('jobs', 0);
+    Http::assertSentCount(2);
 });

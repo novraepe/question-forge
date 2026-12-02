@@ -8,7 +8,7 @@ use DOMXPath;
 
 class ValidateMoodleXml
 {
-    /** @param list<array{type: string, name: string, category: string, fractions: list<string>, settings: array<string, string>}> $expected */
+    /** @param list<array{type: string, name: string, category: string, fractions: list<string>, settings: array<string, string>, pairs: list<array{left: string, right: string}>}> $expected */
     public function handle(string $path, array $expected): void
     {
         $document = new DOMDocument;
@@ -51,6 +51,25 @@ class ValidateMoodleXml
             }
 
             if ($fractions !== $reference['fractions']) {
+                $this->invalid();
+            }
+
+            $pairs = [];
+            foreach ($xpath->query('./subquestion', $node) ?: [] as $pair) {
+                if (! $pair instanceof DOMElement || $pair->getAttribute('format') !== 'plain_text'
+                    || $xpath->evaluate('count(*)', $pair) !== 2.0
+                    || $xpath->evaluate('count(text)', $pair) !== 1.0
+                    || $xpath->evaluate('count(answer)', $pair) !== 1.0
+                    || $xpath->evaluate('count(answer/text)', $pair) !== 1.0
+                    || $xpath->evaluate('count(answer/*)', $pair) !== 1.0) {
+                    $this->invalid();
+                }
+                $pairs[] = [
+                    'left' => $xpath->evaluate('string(text)', $pair),
+                    'right' => $xpath->evaluate('string(answer/text)', $pair),
+                ];
+            }
+            if ($pairs !== $reference['pairs']) {
                 $this->invalid();
             }
 

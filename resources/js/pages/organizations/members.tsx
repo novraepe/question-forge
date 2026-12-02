@@ -1,4 +1,5 @@
 import { Form } from '@inertiajs/react';
+import { useState } from 'react';
 import InputError from '@/components/input-error';
 import { ConfirmRemoval } from '@/components/organizations/confirm-removal';
 import {
@@ -6,13 +7,24 @@ import {
     useOrganization,
 } from '@/components/organizations/organization-page';
 import { Pagination } from '@/components/organizations/pagination';
+import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
     destroy,
     index,
     store,
+    storeAccount,
     update,
 } from '@/routes/organizations/memberships';
 import type { OrganizationRole, Paginated } from '@/types/organization';
@@ -52,6 +64,99 @@ function RoleInput({
     );
 }
 
+function CreateMemberAccount({ organizationId }: { organizationId: string }) {
+    const [open, setOpen] = useState(false);
+
+    return (
+        <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+                <Button type="button">Buat akun anggota</Button>
+            </DialogTrigger>
+            <DialogContent className="max-h-[90vh] overflow-y-auto">
+                <DialogHeader>
+                    <DialogTitle>Buat akun anggota</DialogTitle>
+                    <DialogDescription>
+                        Akun baru bisa langsung masuk dengan email dan kata
+                        sandi awal.
+                    </DialogDescription>
+                </DialogHeader>
+                <Form
+                    action={storeAccount(organizationId)}
+                    errorBag="createMemberAccount"
+                    resetOnSuccess
+                    onSuccess={() => setOpen(false)}
+                    className="space-y-4"
+                >
+                    {({ errors, processing }) => (
+                        <>
+                            <div className="space-y-2">
+                                <Label htmlFor="account-name">
+                                    Nama lengkap
+                                </Label>
+                                <Input
+                                    id="account-name"
+                                    name="name"
+                                    autoComplete="name"
+                                    maxLength={255}
+                                    required
+                                />
+                                <InputError message={errors.name} />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="account-email">Email</Label>
+                                <Input
+                                    id="account-email"
+                                    name="email"
+                                    type="email"
+                                    autoComplete="off"
+                                    maxLength={255}
+                                    required
+                                />
+                                <InputError message={errors.email} />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="account-role">Peran</Label>
+                                <RoleInput id="account-role" />
+                                <InputError message={errors.role} />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="account-password">
+                                    Kata sandi awal
+                                </Label>
+                                <PasswordInput
+                                    id="account-password"
+                                    name="password"
+                                    autoComplete="new-password"
+                                    required
+                                />
+                                <InputError message={errors.password} />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="account-password-confirmation">
+                                    Konfirmasi kata sandi
+                                </Label>
+                                <PasswordInput
+                                    id="account-password-confirmation"
+                                    name="password_confirmation"
+                                    autoComplete="new-password"
+                                    required
+                                />
+                            </div>
+                            <DialogFooter>
+                                <Button disabled={processing}>
+                                    {processing
+                                        ? 'Menyimpan…'
+                                        : 'Buat akun dan tambah anggota'}
+                                </Button>
+                            </DialogFooter>
+                        </>
+                    )}
+                </Form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
 export default function OrganizationMembers({
     memberships,
 }: {
@@ -60,7 +165,10 @@ export default function OrganizationMembers({
     const organization = useOrganization();
 
     return (
-        <OrganizationPage title="Anggota">
+        <OrganizationPage
+            title="Anggota"
+            action={<CreateMemberAccount organizationId={organization.id} />}
+        >
             <section className="space-y-3 rounded-xl border p-5">
                 <h2 className="font-semibold">Tambah anggota</h2>
                 <Form

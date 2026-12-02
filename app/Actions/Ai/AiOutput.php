@@ -13,8 +13,12 @@ class AiOutput
 
     public const array Difficulties = ['easy', 'medium', 'hard'];
 
-    /** @return array<string, mixed> */
-    public function schema(AiTask $task): array
+    public const array CognitiveLevels = ['lots' => ['C1', 'C2', 'C3'], 'hots' => ['C4', 'C5', 'C6']];
+
+    /** @param array{question_type: string, difficulty: string, cognitive_level: string, count: int}|null $composition
+     * @return array<string, mixed>
+     */
+    public function schema(AiTask $task, ?array $composition = null): array
     {
         $text = ['type' => 'string'];
         $optionalText = ['type' => ['string', 'null']];
@@ -30,6 +34,7 @@ class AiOutput
 
         return $this->object(match ($task) {
             AiTask::Generate => ['questions' => $this->items($this->object([
+                ...($composition === null ? [] : ['question_type' => [...$text, 'enum' => [$composition['question_type']]]]),
                 'name' => $text,
                 'prompt' => $text,
                 'answers' => $this->items($answer),
@@ -37,8 +42,11 @@ class AiOutput
                 'general_feedback' => $optionalText,
                 'default_mark' => $number,
                 'penalty' => $number,
-                'difficulty' => $difficulty,
-                'bloom_level' => $bloom,
+                'difficulty' => $composition === null ? $difficulty : [...$text, 'enum' => [$composition['difficulty']]],
+                'bloom_level' => $composition === null ? $bloom : [...$text, 'enum' => self::CognitiveLevels[$composition['cognitive_level']]],
+                ...(($composition['question_type'] ?? null) === 'matching' ? [
+                    'matching_pairs' => $this->items($this->object(['left' => $text, 'right' => $text])),
+                ] : []),
                 'warnings' => $warnings,
             ]))],
             AiTask::Distractors => [
@@ -87,7 +95,7 @@ class AiOutput
         }
 
         if (! is_array($decoded)) {
-            throw new ProviderFailure('invalid_schema', 'Struktur hasil AI tidak sesuai skema. Buat permintaan baru.');
+            throw new ProviderFailure('invalid_schema', 'Struktur hasil AI tidak sesuai permintaan.');
         }
 
         return $decoded;
@@ -112,7 +120,7 @@ class AiOutput
             || (isset($schema['enum']) && ! in_array($value, $schema['enum'], true))
             || ($type === 'string' && mb_strlen($value) > 6000)
             || ($type === 'array' && count($value) > 20)) {
-            throw new ProviderFailure('invalid_schema', 'Struktur hasil AI tidak sesuai skema. Buat permintaan baru.');
+            throw new ProviderFailure('invalid_schema', 'Struktur hasil AI tidak sesuai permintaan.');
         }
 
         if ($type === 'object') {
@@ -120,7 +128,7 @@ class AiOutput
             $properties = $schema['properties'];
 
             if (array_diff_key($properties, $object) !== [] || array_diff_key($object, $properties) !== []) {
-                throw new ProviderFailure('invalid_schema', 'Struktur hasil AI tidak sesuai skema. Buat permintaan baru.');
+                throw new ProviderFailure('invalid_schema', 'Struktur hasil AI tidak sesuai permintaan.');
             }
 
             foreach ($properties as $key => $property) {

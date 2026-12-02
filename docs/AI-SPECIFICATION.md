@@ -144,8 +144,9 @@ skips queued work or discards results from a call already in flight.
 A teacher confirms that the submitted text contains no student
 personal data. The worker sends bounded plain text, masking common email
 and phone patterns. Private images and file contents remain in the
-application. API keys stay in server configuration and provider
-errors are replaced with sanitized messages. Logs hold job metadata,
+application. API keys stay in server configuration or encrypted settings
+managed by a platform administrator. Provider errors are replaced with
+sanitized messages. Logs hold job metadata,
 status, and usage totals.
 
 Inputs and outputs are encrypted at rest and removed after 30 days by

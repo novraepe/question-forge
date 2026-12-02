@@ -74,6 +74,10 @@ class PrepareMoodleQuestion
         $this->checkText($question, 'content_json', $attributes['question_text'], $issues);
         $this->checkText($question, 'general_feedback_json', $attributes['general_feedback'] ?? '', $issues);
         $this->checkText($question, 'config.grader_info', $attributes['config_json']['grader_info'] ?? '', $issues);
+        foreach ($attributes['config_json']['matching_pairs'] ?? [] as $index => $pair) {
+            $this->checkText($question, "config.matching_pairs.{$index}.left", $pair['left'], $issues);
+            $this->checkText($question, "config.matching_pairs.{$index}.right", $pair['right'], $issues);
+        }
         if ($attributes['general_feedback'] === null && filled($question->general_feedback)) {
             $issues[] = ExportValidationFailure::issue('general_feedback_json', 'Buka editor dan simpan kembali umpan balik umum sebelum mengekspor.', $question);
         }

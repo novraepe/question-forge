@@ -8,6 +8,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import {
+    answerOptionLetter,
     essayResponseFormats,
     isMultipleChoice,
     questionTypes,
@@ -114,6 +115,30 @@ export function QuestionContent({ preview }: { preview: Preview }) {
                         </p>
                     )}
                 </div>
+            ) : preview.question_type === 'matching' ? (
+                <div className="space-y-2">
+                    <h3 className="font-medium">Kunci pasangan</h3>
+                    {preview.config_json.shuffle_answers && (
+                        <p className="text-sm text-muted-foreground">
+                            Urutan pernyataan diacak
+                        </p>
+                    )}
+                    <dl className="divide-y rounded-md border">
+                        {preview.config_json.matching_pairs?.map(
+                            ({ left, right }) => (
+                                <div
+                                    key={left}
+                                    className="grid grid-cols-2 gap-3 p-3 text-sm break-words"
+                                >
+                                    <dt>{left}</dt>
+                                    <dd className="text-muted-foreground">
+                                        {right}
+                                    </dd>
+                                </div>
+                            ),
+                        )}
+                    </dl>
+                </div>
             ) : (
                 <ol className="space-y-2">
                     {preview.answers.map((answer, index) => (
@@ -123,7 +148,14 @@ export function QuestionContent({ preview }: { preview: Preview }) {
                         >
                             <div className="flex flex-wrap items-start justify-between gap-2">
                                 {isMultipleChoice(preview.question_type) ? (
-                                    <RichContent html={answer.answer_text} />
+                                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                                        <span className="shrink-0 font-medium">
+                                            {answerOptionLetter(index)}.
+                                        </span>
+                                        <RichContent
+                                            html={answer.answer_text}
+                                        />
+                                    </div>
                                 ) : (
                                     <span>
                                         {preview.question_type === 'true_false'

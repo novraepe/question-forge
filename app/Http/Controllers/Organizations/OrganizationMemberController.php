@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Organizations;
 
 use App\Actions\Organizations\ManageOrganizationMembers;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Organizations\StoreOrganizationMemberAccountRequest;
 use App\Http\Requests\Organizations\StoreOrganizationMemberRequest;
 use App\Http\Requests\Organizations\UpdateOrganizationMemberRequest;
 use App\Models\Organization;
@@ -35,6 +36,20 @@ class OrganizationMemberController extends Controller
             OrganizationRole::from($request->string('role')->toString()),
         );
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Anggota ditambahkan.']);
+
+        return to_route('organizations.memberships.index', $organization);
+    }
+
+    public function storeAccount(StoreOrganizationMemberAccountRequest $request, Organization $organization, ManageOrganizationMembers $members): RedirectResponse
+    {
+        $members->createAccount(
+            $organization,
+            $request->string('name')->toString(),
+            $request->string('email')->toString(),
+            $request->string('password')->toString(),
+            OrganizationRole::from($request->string('role')->toString()),
+        );
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Akun dibuat dan anggota ditambahkan.']);
 
         return to_route('organizations.memberships.index', $organization);
     }

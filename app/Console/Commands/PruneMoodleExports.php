@@ -11,7 +11,7 @@ class PruneMoodleExports extends Command
 {
     protected $signature = 'questionforge:exports:prune';
 
-    protected $description = 'Remove expired Moodle XML files and keep export history';
+    protected $description = 'Remove expired Moodle files and keep export history';
 
     public function handle(): int
     {

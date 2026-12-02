@@ -19,6 +19,8 @@ class RunMoodleExport
         private PrepareMoodleQuestion $prepare,
         private WriteMoodleXml $writer,
         private ValidateMoodleXml $validate,
+        private BuildMoodleQuizPackage $package,
+        private MoodleQuizSettings $moodle,
     ) {}
 
     public function handle(string $id): void
@@ -44,8 +46,13 @@ class RunMoodleExport
         if ($user === null || ! Gate::forUser($user)->allows('view', $job)) {
             $this->fail('permissions', 'Akses pemohon untuk mengekspor soal telah dicabut.');
         }
-        if ($job->exporter_version !== WriteMoodleXml::Version || $job->selection === []) {
+        $package = $job->isQuizPackage();
+        $version = $package ? BuildMoodleQuizPackage::version() : WriteMoodleXml::Version;
+        if ($job->exporter_version !== $version || $job->selection === []) {
             $this->fail('selection', 'Versi atau pilihan ekspor sudah tidak tersedia. Buat ekspor baru.');
+        }
+        if ($package && ! $this->moodle->canUsePackage($job, $user)) {
+            $this->fail('course_id', 'Akses ke kursus Moodle telah berubah.');
         }
 
         [$questions, $categories] = DB::transaction(function () use ($job, $user): array {
@@ -68,10 +75,12 @@ class RunMoodleExport
             throw new RuntimeException('Unable to create the Moodle XML spool.');
         }
 
-        $objectPath = "moodle-exports/{$job->organization_id}/{$id}/".Str::ulid().'.xml';
+        $extension = $package ? 'mbz' : 'xml';
+        $objectPath = "moodle-exports/{$job->organization_id}/{$id}/".Str::ulid().'.'.$extension;
         $disk = Storage::disk($job->disk);
         $attemptedWrite = false;
         $published = false;
+        $archive = null;
 
         try {
             $file = stream_get_meta_data($spool)['uri'] ?? null;
@@ -83,6 +92,7 @@ class RunMoodleExport
             $expected = [];
             $warnings = [];
             $errors = [];
+            $marks = [];
             $currentCategory = null;
 
             foreach ($job->selection as $selection) {
@@ -113,6 +123,9 @@ class RunMoodleExport
                 }
 
                 $expected[] = $this->writer->question($xml, $prepared);
+                if ($package) {
+                    $marks[] = (float) ($selection['mark'] ?? $question->default_mark);
+                }
                 array_push($warnings, ...$prepared['warnings']);
                 $xml->flush();
 
@@ -135,16 +148,44 @@ class RunMoodleExport
             }
 
             $this->validate->handle($file, $expected);
-            rewind($spool);
+            $artifact = $spool;
+            if ($package) {
+                $archive = tmpfile();
+                if ($archive === false) {
+                    throw new RuntimeException('Unable to create the Moodle backup spool.');
+                }
+                $archivePath = stream_get_meta_data($archive)['uri'] ?? null;
+                if (! is_string($archivePath)) {
+                    throw new RuntimeException('Unable to locate the Moodle backup spool.');
+                }
+                $total = array_sum(array_map(fn (float $mark): int => (int) round($mark * 100_000), $marks));
+                if ($total > 9_999_999_999) {
+                    $this->fail('question_marks', 'Total bobot soal melebihi kapasitas Moodle. Kurangi bobot atau jumlah soal.');
+                }
+                $this->package->handle($job, $file, $archivePath, $marks);
+                $size = fstat($archive)['size'] ?? 0;
+                if ($size <= 4 || ! in_array(fread($archive, 2), ["\x1f\x8b", 'PK'], true)) {
+                    throw new RuntimeException('Invalid Moodle backup artifact.');
+                }
+                $artifact = $archive;
+            }
+            rewind($artifact);
             $attemptedWrite = true;
 
-            if (! $disk->put($objectPath, $spool, ['visibility' => 'private'])) {
-                throw new RuntimeException('Unable to write the Moodle XML artifact.');
+            if (! $disk->put($objectPath, $artifact, ['visibility' => 'private'])) {
+                throw new RuntimeException('Unable to write the Moodle artifact.');
             }
 
             $status = $warnings === [] ? 'completed' : 'completed_with_warnings';
-            $published = DB::transaction(function () use ($id, $objectPath, $size, $warnings, $status): bool {
+            $published = DB::transaction(function () use ($id, $job, $objectPath, $size, $warnings, $status, $package, $user): bool {
+                $scope = $package ? Organization::query()->lockForUpdate()->findOrFail($job->organization_id) : null;
                 $record = ExportJob::query()->lockForUpdate()->findOrFail($id);
+                if ($scope !== null) {
+                    $record->setRelation('organization', $scope);
+                    if (! $this->moodle->canUsePackage($record, $user)) {
+                        $this->fail('course_id', 'Akses ke kursus Moodle telah berubah.');
+                    }
+                }
                 if ($record->status !== 'processing') {
                     return false;
                 }
@@ -166,6 +207,9 @@ class RunMoodleExport
                 ]);
             }
         } finally {
+            if (is_resource($archive)) {
+                fclose($archive);
+            }
             fclose($spool);
             if ($attemptedWrite && ! $published) {
                 $disk->delete($objectPath);

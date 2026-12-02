@@ -1,5 +1,7 @@
 <?php
 
+use App\Actions\Ai\AiSettings;
+use App\Http\Controllers\Settings\AiSettingsController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
 use Illuminate\Auth\Middleware\RequirePassword;
@@ -24,4 +26,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('user-password.update');
 
     Route::inertia('settings/appearance', 'settings/appearance')->name('appearance.edit');
+
+    Route::prefix('settings/ai')->name('ai-settings.')->middleware('can:manage-ai-settings')->group(function (): void {
+        Route::get('/', [AiSettingsController::class, 'edit'])->name('edit');
+        Route::patch('{section}', [AiSettingsController::class, 'update'])
+            ->whereIn('section', [AiSettings::Assistant, AiSettings::DocumentImport])->name('update');
+        Route::delete('{section}', [AiSettingsController::class, 'reset'])
+            ->whereIn('section', [AiSettings::Assistant, AiSettings::DocumentImport])->name('reset');
+    });
 });

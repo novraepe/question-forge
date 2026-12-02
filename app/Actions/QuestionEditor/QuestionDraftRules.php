@@ -16,6 +16,7 @@ class QuestionDraftRules
         $short = $type === QuestionType::ShortAnswer;
         $trueFalse = $type === QuestionType::TrueFalse;
         $essay = $type === QuestionType::Essay;
+        $matching = $type === QuestionType::Matching;
 
         return [
             'name' => ['required', 'string', 'max:255'],
@@ -29,8 +30,14 @@ class QuestionDraftRules
             'difficulty' => ['nullable', Rule::in(['easy', 'medium', 'hard'])],
             'bloom_level' => ['nullable', Rule::in(['C1', 'C2', 'C3', 'C4', 'C5', 'C6'])],
             'version' => [Rule::requiredIf($requireVersion), 'nullable', 'integer', 'min:1'],
-            'config' => ['required', 'array:shuffle_answers,correct_answer,case_sensitive,response_format,response_required,response_field_lines,attachments,grader_info'],
-            'config.shuffle_answers' => [Rule::requiredIf($multiple), 'boolean'],
+            'config' => ['required', 'array:shuffle_answers,correct_answer,case_sensitive,response_format,response_required,response_field_lines,attachments,grader_info,matching_pairs'],
+            'config.shuffle_answers' => [Rule::requiredIf($multiple || $matching), 'boolean'],
+            ...($matching ? [
+                'config.matching_pairs' => ['required', 'array', 'list', 'between:3,12'],
+                'config.matching_pairs.*' => ['required', 'array:left,right'],
+                'config.matching_pairs.*.left' => ['required', 'string', 'max:255', 'distinct:ignore_case'],
+                'config.matching_pairs.*.right' => ['required', 'string', 'max:255', 'distinct:ignore_case'],
+            ] : ['config.matching_pairs' => ['prohibited']]),
             'config.correct_answer' => [Rule::requiredIf($trueFalse), 'nullable', 'boolean'],
             'config.case_sensitive' => [Rule::requiredIf($short), 'boolean'],
             'config.response_format' => [Rule::requiredIf($essay), Rule::in(['editor', 'editorfilepicker', 'plain', 'monospaced'])],
@@ -38,7 +45,7 @@ class QuestionDraftRules
             'config.response_field_lines' => [Rule::requiredIf($essay), 'integer', Rule::in([5, 10, 15, 20, 25, 30, 35, 40])],
             'config.attachments' => [Rule::requiredIf($essay), 'integer', Rule::in([-1, 0, 1, 2, 3])],
             'config.grader_info' => ['nullable', 'string', 'max:5000'],
-            'answers' => $essay ? ['prohibited'] : ['required', 'array', 'list', 'min:'.($short ? 1 : 2), 'max:12', ...($trueFalse ? ['size:2'] : [])],
+            'answers' => $essay || $matching ? ['prohibited'] : ['required', 'array', 'list', 'min:'.($short ? 1 : 2), 'max:12', ...($trueFalse ? ['size:2'] : [])],
             'answers.*' => ['required', 'array:answer_json,answer_text,fraction,feedback_json'],
             'answers.*.answer_json' => [Rule::requiredIf($multiple), 'nullable', 'array:type,content'],
             'answers.*.answer_text' => [Rule::requiredIf($short), 'nullable', 'string', 'max:255'],

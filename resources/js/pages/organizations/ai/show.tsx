@@ -1,6 +1,6 @@
-import { Form, Link, usePoll } from '@inertiajs/react';
-import { ArrowLeft, LoaderCircle } from 'lucide-react';
-import { useEffect } from 'react';
+import { Form, Link, useForm, usePoll } from '@inertiajs/react';
+import { ArrowLeft, Download, LoaderCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import InputError from '@/components/input-error';
 import {
     OrganizationPage,
@@ -8,11 +8,13 @@ import {
 } from '@/components/organizations/organization-page';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { cancel, index } from '@/routes/organizations/ai';
-import { edit } from '@/routes/organizations/ai/candidates';
+import { cancel, downloadRtf, index, retry } from '@/routes/organizations/ai';
+import { bulkDraft, edit } from '@/routes/organizations/ai/candidates';
 import { show as showQuestion } from '@/routes/organizations/questions';
 import { aiProviders, aiStatuses, aiTasks } from '@/types/ai-assistant';
 import type { AiStatus, AiTask } from '@/types/ai-assistant';
+import { aiCognitiveLevels, aiDifficulties } from '@/types/ai-assistant';
+import type { AiCompositionRow } from '@/types/ai-assistant';
 import { questionTypes } from '@/types/question';
 import type { QuestionType } from '@/types/question';
 
@@ -20,10 +22,21 @@ type Candidate = {
     index: number;
     name: string;
     question_type: QuestionType;
+    difficulty: string | null;
+    bloom_level: string | null;
+    default_mark: string | null;
     prompt: string;
     warnings: string[];
     errors: string[];
     question_id: string | null;
+};
+
+const marks = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 5 });
+
+type BulkDraftResult = {
+    saved: number[];
+    already_saved: number[];
+    skipped: { index: number; errors: string[] }[];
 };
 
 type Report = {
@@ -54,6 +67,15 @@ type Job = {
     rationale: string | null;
     warnings: string[];
     report: Report | null;
+    progress: {
+        total: number;
+        rows: (AiCompositionRow & {
+            completed: number;
+            failed: number;
+            errors: string[];
+        })[];
+        can_retry: boolean;
+    } | null;
 };
 
 const severityLabels = { low: 'Rendah', medium: 'Sedang', high: 'Tinggi' };
@@ -71,9 +93,28 @@ function Notes({ items }: { items: string[] }) {
 }
 
 export default function AiJobPage({ job }: { job: Job }) {
+    return <AiJobDetails key={job.id} job={job} />;
+}
+
+function AiJobDetails({ job }: { job: Job }) {
     const organization = useOrganization();
     const args: [string, string] = [organization.id, job.id];
     const pending = job.status === 'queued' || job.status === 'processing';
+    const bulkForm = useForm({ candidate_indices: [] as number[] });
+    const [bulkResult, setBulkResult] = useState<BulkDraftResult | null>(null);
+    const eligible =
+        job.task === 'generate'
+            ? job.candidates
+                  .filter(
+                      (item) => !item.question_id && item.errors.length === 0,
+                  )
+                  .map((item) => item.index)
+            : [];
+    const selected = bulkForm.data.candidate_indices.filter((index) =>
+        eligible.includes(index),
+    );
+    const allSelected =
+        eligible.length > 0 && selected.length === eligible.length;
     const back = index(organization.id, {
         query: { question: job.source?.id },
     });
@@ -84,22 +125,51 @@ export default function AiJobPage({ job }: { job: Job }) {
     );
 
     useEffect(() => {
-        if (pending) {
+        if (pending && !bulkForm.processing) {
             start();
         }
 
         return stop;
-    }, [pending, start, stop]);
+    }, [bulkForm.processing, pending, start, stop]);
+
+    function saveSelected() {
+        if (selected.length === 0 || bulkForm.processing) {
+            return;
+        }
+
+        stop();
+        bulkForm.transform(() => ({ candidate_indices: selected }));
+        bulkForm.submit(bulkDraft(args), {
+            preserveScroll: true,
+            onSuccess: () => bulkForm.reset(),
+            onFlash: (flash) => {
+                if (flash.aiBulkDraft) {
+                    setBulkResult(flash.aiBulkDraft as BulkDraftResult);
+                }
+            },
+        });
+    }
 
     return (
         <OrganizationPage
             title={aiTasks[job.task]}
             action={
-                <Button variant="outline" asChild>
-                    <Link href={back}>
-                        <ArrowLeft aria-hidden /> Asisten AI
-                    </Link>
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" asChild>
+                        <Link href={back}>
+                            <ArrowLeft aria-hidden /> Asisten AI
+                        </Link>
+                    </Button>
+                    {job.task === 'generate' &&
+                        job.status !== 'expired' &&
+                        job.candidates.length > 0 && (
+                            <Button asChild>
+                                <a href={downloadRtf(args).url}>
+                                    <Download aria-hidden /> Unduh RTF
+                                </a>
+                            </Button>
+                        )}
+                </div>
             }
         >
             <section className="space-y-3 rounded-xl border p-4 sm:p-5">
@@ -152,6 +222,47 @@ export default function AiJobPage({ job }: { job: Job }) {
                     role="alert"
                     message={job.error_message ?? undefined}
                 />
+                {job.progress && (
+                    <div className="space-y-2 text-sm">
+                        <p className="font-medium" aria-live="polite">
+                            {job.candidates.length} / {job.progress.total} soal
+                            tersedia
+                        </p>
+                        <ul className="space-y-2 text-muted-foreground">
+                            {job.progress.rows.map((row) => (
+                                <li
+                                    key={`${row.question_type}:${row.difficulty}:${row.cognitive_level}:${row.option_count ?? 'auto'}`}
+                                >
+                                    {questionTypes[row.question_type]} ·{' '}
+                                    {aiDifficulties[row.difficulty]} ·{' '}
+                                    {aiCognitiveLevels[row.cognitive_level]}
+                                    {row.option_count &&
+                                        ` · ${row.option_count} opsi`}
+                                    {' · '}
+                                    {row.completed}/{row.count} tersedia
+                                    {row.failed > 0 && ` · ${row.failed} gagal`}
+                                    <Notes items={row.errors} />
+                                </li>
+                            ))}
+                        </ul>
+                        {job.progress.can_retry && (
+                            <Form action={retry(args)} className="space-y-2">
+                                {({ errors, processing }) => (
+                                    <>
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            disabled={processing}
+                                        >
+                                            Coba ulang bagian yang gagal
+                                        </Button>
+                                        <InputError message={errors.ai} />
+                                    </>
+                                )}
+                            </Form>
+                        )}
+                    </div>
+                )}
                 {pending && (
                     <Form action={cancel(args)}>
                         {({ errors, processing }) => (
@@ -176,23 +287,139 @@ export default function AiJobPage({ job }: { job: Job }) {
                 <Notes items={job.warnings} />
             </section>
 
-            {job.candidates.length > 0 && (
+            {(job.candidates.length > 0 ||
+                bulkResult ||
+                bulkForm.hasErrors) && (
                 <section className="space-y-3">
                     <h2 className="font-semibold">Kandidat soal</h2>
+                    {eligible.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={bulkForm.processing}
+                                onClick={() =>
+                                    bulkForm.setData(
+                                        'candidate_indices',
+                                        allSelected ? [] : eligible,
+                                    )
+                                }
+                            >
+                                {allSelected
+                                    ? 'Kosongkan pilihan'
+                                    : 'Pilih semua yang valid'}
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                disabled={
+                                    selected.length === 0 || bulkForm.processing
+                                }
+                                onClick={saveSelected}
+                            >
+                                {bulkForm.processing
+                                    ? 'Menyimpan…'
+                                    : `Simpan ${selected.length} draf`}
+                            </Button>
+                        </div>
+                    )}
+                    <InputError message={Object.values(bulkForm.errors)[0]} />
+                    {bulkResult && (
+                        <div
+                            role="status"
+                            className="space-y-2 rounded-lg border p-3 text-sm"
+                        >
+                            <p>
+                                {bulkResult.saved.length} draf baru disimpan
+                                {' · '}
+                                {bulkResult.already_saved.length} sudah
+                                tersimpan
+                                {' · '}
+                                {bulkResult.skipped.length} dilewati
+                            </p>
+                            {bulkResult.skipped.length > 0 && (
+                                <ul className="list-disc space-y-1 ps-5">
+                                    {bulkResult.skipped.map(
+                                        ({ index, errors }) => (
+                                            <li key={index}>
+                                                {job.candidates.find(
+                                                    (item) =>
+                                                        item.index === index,
+                                                )?.name ||
+                                                    `Kandidat ${index + 1}`}
+                                                {' · '}
+                                                {errors.join(' ')}
+                                            </li>
+                                        ),
+                                    )}
+                                </ul>
+                            )}
+                        </div>
+                    )}
                     <ol className="space-y-3">
                         {job.candidates.map((candidate) => (
                             <li
                                 key={candidate.index}
                                 className="space-y-3 rounded-xl border p-4 sm:p-5"
                             >
-                                <div>
-                                    <h3 className="font-semibold break-words">
-                                        {candidate.name ||
-                                            'Nama soal belum diisi'}
-                                    </h3>
-                                    <p className="text-sm text-muted-foreground">
-                                        {questionTypes[candidate.question_type]}
-                                    </p>
+                                <div className="flex items-start gap-3">
+                                    {eligible.includes(candidate.index) && (
+                                        <input
+                                            type="checkbox"
+                                            className="mt-1"
+                                            aria-label={`Pilih kandidat ${candidate.index + 1}`}
+                                            checked={selected.includes(
+                                                candidate.index,
+                                            )}
+                                            disabled={bulkForm.processing}
+                                            onChange={(event) =>
+                                                bulkForm.setData(
+                                                    'candidate_indices',
+                                                    event.target.checked
+                                                        ? [
+                                                              ...selected,
+                                                              candidate.index,
+                                                          ]
+                                                        : selected.filter(
+                                                              (index) =>
+                                                                  index !==
+                                                                  candidate.index,
+                                                          ),
+                                                )
+                                            }
+                                        />
+                                    )}
+                                    <div>
+                                        <h3 className="font-semibold break-words">
+                                            {candidate.name ||
+                                                'Nama soal belum diisi'}
+                                        </h3>
+                                        <p className="text-sm text-muted-foreground">
+                                            {
+                                                questionTypes[
+                                                    candidate.question_type
+                                                ]
+                                            }
+                                            {candidate.difficulty &&
+                                                ' · ' +
+                                                    (aiDifficulties[
+                                                        candidate.difficulty as keyof typeof aiDifficulties
+                                                    ] ?? candidate.difficulty)}
+                                            {candidate.bloom_level &&
+                                                ' · ' + candidate.bloom_level}
+                                            {candidate.default_mark && (
+                                                <>
+                                                    {' · Bobot '}
+                                                    {marks.format(
+                                                        Number(
+                                                            candidate.default_mark,
+                                                        ),
+                                                    )}
+                                                </>
+                                            )}
+                                        </p>
+                                    </div>
                                 </div>
                                 <p className="text-sm break-words whitespace-pre-wrap">
                                     {candidate.prompt}

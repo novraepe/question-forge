@@ -43,6 +43,7 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $request->user(),
             ],
+            'canManageAiSettings' => fn (): bool => $request->user()?->can('manage-ai-settings') === true,
             'organizationContext' => fn () => $this->organizationContext($request),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];

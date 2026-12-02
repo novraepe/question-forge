@@ -111,6 +111,13 @@ class PrepareQuestion
             QuestionType::MultipleChoiceSingle, QuestionType::MultipleChoiceMultiple => [
                 'shuffle_answers' => (bool) $input['shuffle_answers'],
             ],
+            QuestionType::Matching => [
+                'shuffle_answers' => (bool) $input['shuffle_answers'],
+                'matching_pairs' => array_map(fn (array $pair): array => [
+                    'left' => trim($pair['left']),
+                    'right' => trim($pair['right']),
+                ], $input['matching_pairs']),
+            ],
             QuestionType::TrueFalse => ['correct_answer' => (bool) $input['correct_answer']],
             QuestionType::ShortAnswer => ['case_sensitive' => (bool) $input['case_sensitive']],
             QuestionType::Essay => [

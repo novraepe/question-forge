@@ -21,15 +21,24 @@ class ProcessMoodleExport implements ShouldQueue
 
     public bool $failOnTimeout = true;
 
-    public function __construct(public string $exportJobId)
+    public function __construct(public string $exportJobId, bool $quizPackage = false)
     {
+        if ($quizPackage) {
+            $this->timeout = 180;
+            $this->failOnTimeout = false;
+            $this->onQueue('moodle-packages');
+            $this->onConnection(config('queue.default') === 'sync' ? 'sync' : 'moodle-packages');
+
+            return;
+        }
+
         $this->onQueue('exports');
     }
 
     /** @return list<WithoutOverlapping> */
     public function middleware(): array
     {
-        return [(new WithoutOverlapping($this->exportJobId))->releaseAfter(15)->expireAfter(85)];
+        return [(new WithoutOverlapping($this->exportJobId))->releaseAfter(15)->expireAfter($this->timeout === 180 ? 230 : 85)];
     }
 
     /** @return list<int> */

@@ -81,7 +81,7 @@ class CheckOperations extends Command
             'failed_last_24h' => [
                 'worker' => $failed,
                 'imports' => ImportBatch::query()->where('status', 'failed')->where('updated_at', '>=', $cutoff)->count(),
-                'ai' => AiJob::query()->where('status', 'failed')->where('finished_at', '>=', $cutoff)->count(),
+                'ai' => AiJob::query()->whereIn('status', ['failed', 'completed_with_warnings'])->where('finished_at', '>=', $cutoff)->count(),
                 'exports' => ExportJob::query()->where('status', 'failed')->where('updated_at', '>=', $cutoff)->count(),
             ],
         ];

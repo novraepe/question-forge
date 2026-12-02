@@ -6,6 +6,7 @@ use App\Actions\Ai\AiCandidates;
 use App\Actions\QuestionEditor\InitialQuestionDraft;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Organizations\SaveAiCandidateRequest;
+use App\Http\Requests\Organizations\SaveAiCandidatesRequest;
 use App\Models\AiJob;
 use App\Models\Organization;
 use App\Models\QuestionType;
@@ -54,5 +55,14 @@ class AiCandidateController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Hasil AI disimpan sebagai draf.']);
 
         return to_route('organizations.questions.show', [$organization, $draft]);
+    }
+
+    public function bulkDraft(SaveAiCandidatesRequest $request, Organization $organization, AiJob $aiJob, AiCandidates $candidates): RedirectResponse
+    {
+        $indices = array_values(array_map(intval(...), $request->validated('candidate_indices')));
+        $result = $candidates->acceptMany($organization, $aiJob, $request->user(), $indices);
+        Inertia::flash('aiBulkDraft', $result);
+
+        return to_route('organizations.ai.show', [$organization, $aiJob]);
     }
 }

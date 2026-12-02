@@ -145,6 +145,22 @@ batch status and links to confirmed questions.
 
 ### AI assistant configuration
 
+An operator can grant platform access to an existing account:
+
+```bash
+php artisan questionforge:platform-admin admin@example.test --no-interaction
+php artisan questionforge:platform-admin admin@example.test --revoke --no-interaction
+```
+
+The **Settings → AI** page manages the assistant and document import
+connections separately. Settings saved there take effect for subsequent
+requests and jobs. **Gunakan konfigurasi server** restores the selected
+section's environment settings. Use an HTTPS application URL when entering
+API keys over the network. To approve additional custom HTTPS destinations,
+set `AI_SETTINGS_ALLOWED_ORIGINS` to comma-separated origins with optional
+ports. The origins of both existing server-configured AI URLs are included
+automatically.
+
 Set `AI_DEFAULT_PROVIDER` to `openai`, `anthropic`, or
 `openai_compatible`. Set `AI_DEFAULT_MODEL` and inject `AI_API_KEY` on
 the server. For an OpenAI-compatible provider, set `AI_API_BASE_URL`
@@ -160,10 +176,10 @@ php artisan questionforge:ai:check --no-interaction
 php artisan questionforge:ai:check --live --no-interaction
 ```
 
-Refresh cached configuration and restart workers after changing provider
-settings. The application scheduler runs `questionforge:ai:prune` daily.
-Keep `APP_KEY` available to both the web and worker processes for decrypting
-stored AI payloads.
+Refresh cached configuration and restart workers after changing values in
+the environment. The scheduler runs `questionforge:ai:prune` daily.
+Keep `APP_KEY` available to the web and worker processes for decrypting
+stored AI settings and payloads.
 
 ### Moodle XML exports
 
@@ -172,6 +188,35 @@ Enable PHP's XMLWriter and DOM extensions on the export worker. The
 worker processes need access to the same private disk. The
 `questionforge:exports:prune` scheduler task removes expired artifacts
 daily and keeps the history. Downloads expire after 14 days by default.
+
+### Paket kuis Moodle
+
+Siapkan instalasi Moodle terpisah untuk pembuat paket. Pilih versi Moodle
+yang sama dengan atau lebih lama dari Moodle tujuan. Gunakan
+`MOODLE_BUILDER_BRANCH=501` untuk Moodle 5.1 (default) atau
+`MOODLE_BUILDER_BRANCH=311` untuk Moodle 3.11. Gunakan database dan
+direktori data khusus pembuat paket. Proses worker harus
+dapat membaca `config.php` instalasi tersebut, menjalankan PHP CLI Moodle,
+dan menulis ke direktori data Moodle. Pembuat paket memakai API backup
+Moodle standar dan membuat kursus sementara untuk tiap pekerjaan.
+
+Atur `MOODLE_BUILDER_CONFIG` dengan path absolut ke `config.php` Moodle
+pembuat paket. Atur `MOODLE_BUILDER_PHP` dengan executable PHP CLI
+yang kompatibel dengan instalasi tersebut. Atur branch yang sama pada web
+dan worker. Selesaikan antrean paket sebelum mengganti branch. Web dan worker berbagi
+`MOODLE_EXPORT_DISK`. Worker paket menggunakan reservasi 240 detik.
+
+```bash
+php artisan migrate --force --no-interaction
+php artisan queue:work moodle-packages --queue=moodle-packages --timeout=180 --no-interaction
+```
+
+Uji Restore pada kursus staging Moodle tujuan. Setelah uji berhasil,
+atur `MOODLE_QUIZ_PACKAGES=true` pada web dan worker, segarkan cache
+konfigurasi, lalu mulai ulang worker. Di **Ekspor Moodle → Pengaturan Moodle**,
+admin organisasi mengaktifkan fitur dan menetapkan kursus untuk tiap guru.
+Di Moodle tujuan, berikan kemampuan Restore aktivitas dan pengelolaan kuis
+lewat peran pada kursus yang sesuai.
 
 ## 6. Backups and recovery
 

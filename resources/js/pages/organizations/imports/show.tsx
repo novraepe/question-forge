@@ -379,16 +379,29 @@ function BatchContent({
                                                         </option>
                                                         {Object.entries(
                                                             questionTypes,
-                                                        ).map(
-                                                            ([type, name]) => (
-                                                                <option
-                                                                    key={type}
-                                                                    value={type}
-                                                                >
-                                                                    {name}
-                                                                </option>
-                                                            ),
-                                                        )}
+                                                        )
+                                                            .filter(
+                                                                ([type]) =>
+                                                                    type !==
+                                                                    'matching',
+                                                            )
+                                                            .map(
+                                                                ([
+                                                                    type,
+                                                                    name,
+                                                                ]) => (
+                                                                    <option
+                                                                        key={
+                                                                            type
+                                                                        }
+                                                                        value={
+                                                                            type
+                                                                        }
+                                                                    >
+                                                                        {name}
+                                                                    </option>
+                                                                ),
+                                                            )}
                                                     </QuestionSelect>
                                                 )}
                                             </QuestionField>

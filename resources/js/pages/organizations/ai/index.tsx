@@ -1,5 +1,6 @@
 import { Form, Link } from '@inertiajs/react';
-import { useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
 import InputError from '@/components/input-error';
 import {
     OrganizationPage,
@@ -15,10 +16,20 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { index, show, store } from '@/routes/organizations/ai';
 import { show as showQuestion } from '@/routes/organizations/questions';
-import { aiProviders, aiStatuses, aiTasks } from '@/types/ai-assistant';
+import {
+    aiCognitiveLevels,
+    aiDifficulties,
+    aiProviders,
+    aiStatuses,
+    aiTasks,
+} from '@/types/ai-assistant';
 import type { AiStatus, AiTask } from '@/types/ai-assistant';
 import type { Paginated } from '@/types/organization';
-import { isMultipleChoice, questionTypes } from '@/types/question';
+import {
+    answerOptionLetter,
+    isMultipleChoice,
+    questionTypes,
+} from '@/types/question';
 import type { QuestionType } from '@/types/question';
 
 type Source = {
@@ -28,11 +39,64 @@ type Source = {
     version: number;
 };
 
+const bloomLevels = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6'] as const;
+
+function AiMarkRules({
+    errors,
+}: {
+    errors: Record<string, string | undefined>;
+}) {
+    return (
+        <fieldset className="space-y-3 rounded-md border p-3">
+            <legend className="px-1 text-sm font-medium">Bobot soal</legend>
+            <p className="text-sm text-muted-foreground">
+                Atur bobot menurut tingkat kesulitan dan level Bloom. Sel kosong
+                mengikuti bobot usulan AI.
+            </p>
+            <InputError message={errors.mark_rules} />
+            {Object.entries(aiDifficulties).map(([difficulty, label]) => (
+                <fieldset key={difficulty} className="min-w-0 space-y-2">
+                    <legend className="text-sm font-medium">{label}</legend>
+                    <InputError message={errors[`mark_rules.${difficulty}`]} />
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                        {bloomLevels.map((level) => {
+                            const error =
+                                errors[`mark_rules.${difficulty}.${level}`];
+
+                            return (
+                                <QuestionField
+                                    key={level}
+                                    label={level}
+                                    error={error}
+                                >
+                                    {(id) => (
+                                        <Input
+                                            id={id}
+                                            aria-invalid={Boolean(error)}
+                                            name={`mark_rules[${difficulty}][${level}]`}
+                                            type="number"
+                                            inputMode="decimal"
+                                            min="0.00001"
+                                            max="99999"
+                                            step="0.00001"
+                                        />
+                                    )}
+                                </QuestionField>
+                            );
+                        })}
+                    </div>
+                </fieldset>
+            ))}
+        </fieldset>
+    );
+}
+
 type Props = {
     source: Source | null;
     provider: { provider: string; model: string } | null;
     subjects: { id: string; name: string }[];
     idempotencyKey: string;
+    maxQuestions: number;
     usage: {
         organization: { jobs: number; limit: number };
         user: {
@@ -59,11 +123,17 @@ function AssistantForm({
     provider,
     subjects,
     idempotencyKey,
+    maxQuestions,
     usage,
     jobs,
 }: Props) {
     const organization = useOrganization();
     const [task, setTask] = useState<AiTask>(source ? 'rewrite' : 'generate');
+    const [rows, setRows] = useState<
+        { id: number; count: string; questionType: QuestionType | '' }[]
+    >([{ id: 0, count: '1', questionType: 'multiple_choice_single' }]);
+    const nextRowId = useRef(1);
+    const total = rows.reduce((sum, row) => sum + Number(row.count), 0);
     const quotaAvailable =
         usage.user.jobs < usage.user.limit &&
         usage.organization.jobs < usage.organization.limit;
@@ -207,45 +277,347 @@ function AssistantForm({
                                                 />
                                             )}
                                         </QuestionField>
-                                        <QuestionField
-                                            label="Tipe soal"
-                                            error={errors.question_type}
-                                        >
-                                            {(id) => (
-                                                <QuestionSelect
-                                                    id={id}
-                                                    name="question_type"
-                                                >
-                                                    {Object.entries(
-                                                        questionTypes,
-                                                    ).map(([value, name]) => (
-                                                        <option
-                                                            key={value}
-                                                            value={value}
-                                                        >
-                                                            {name}
-                                                        </option>
-                                                    ))}
-                                                </QuestionSelect>
-                                            )}
-                                        </QuestionField>
-                                        <QuestionField
-                                            label="Jumlah soal"
-                                            error={errors.count}
-                                        >
-                                            {(id) => (
-                                                <Input
-                                                    id={id}
-                                                    name="count"
-                                                    type="number"
-                                                    min={1}
-                                                    max={5}
-                                                    defaultValue={1}
-                                                    required
-                                                />
-                                            )}
-                                        </QuestionField>
                                     </div>
+                                    <fieldset className="space-y-3">
+                                        <legend className="font-semibold">
+                                            Komposisi soal
+                                        </legend>
+                                        {rows.map((row, index) => {
+                                            const prefix = `composition[${index}]`;
+                                            const rowError = `composition.${index}`;
+                                            const hasOptions =
+                                                row.questionType !== '' &&
+                                                isMultipleChoice(
+                                                    row.questionType,
+                                                );
+                                            const minimumOptions =
+                                                row.questionType ===
+                                                'multiple_choice_multiple'
+                                                    ? 3
+                                                    : 2;
+
+                                            return (
+                                                <div
+                                                    key={row.id}
+                                                    className={`grid items-end gap-3 rounded-lg border p-3 sm:grid-cols-2 ${hasOptions ? 'xl:grid-cols-[2fr_1fr_1fr_1.1fr_5rem_auto]' : 'xl:grid-cols-[2fr_1fr_1fr_5rem_auto]'}`}
+                                                >
+                                                    <QuestionField
+                                                        label="Tipe soal"
+                                                        error={
+                                                            errors[
+                                                                `${rowError}.question_type`
+                                                            ]
+                                                        }
+                                                    >
+                                                        {(id) => (
+                                                            <QuestionSelect
+                                                                id={id}
+                                                                name={`${prefix}[question_type]`}
+                                                                value={
+                                                                    row.questionType
+                                                                }
+                                                                required
+                                                                onChange={(
+                                                                    event,
+                                                                ) => {
+                                                                    const questionType =
+                                                                        event
+                                                                            .target
+                                                                            .value as QuestionType;
+                                                                    setRows(
+                                                                        (
+                                                                            current,
+                                                                        ) =>
+                                                                            current.map(
+                                                                                (
+                                                                                    entry,
+                                                                                ) =>
+                                                                                    entry.id ===
+                                                                                    row.id
+                                                                                        ? {
+                                                                                              ...entry,
+                                                                                              questionType,
+                                                                                          }
+                                                                                        : entry,
+                                                                            ),
+                                                                    );
+                                                                }}
+                                                            >
+                                                                <option
+                                                                    value=""
+                                                                    disabled
+                                                                >
+                                                                    Pilih tipe
+                                                                    soal
+                                                                </option>
+                                                                {Object.entries(
+                                                                    questionTypes,
+                                                                ).map(
+                                                                    ([
+                                                                        value,
+                                                                        name,
+                                                                    ]) => (
+                                                                        <option
+                                                                            key={
+                                                                                value
+                                                                            }
+                                                                            value={
+                                                                                value
+                                                                            }
+                                                                        >
+                                                                            {
+                                                                                name
+                                                                            }
+                                                                        </option>
+                                                                    ),
+                                                                )}
+                                                            </QuestionSelect>
+                                                        )}
+                                                    </QuestionField>
+                                                    {(
+                                                        [
+                                                            [
+                                                                'difficulty',
+                                                                'Kesulitan',
+                                                                aiDifficulties,
+                                                                'medium',
+                                                            ],
+                                                            [
+                                                                'cognitive_level',
+                                                                'Level kognitif',
+                                                                aiCognitiveLevels,
+                                                                'lots',
+                                                            ],
+                                                        ] as const
+                                                    ).map(
+                                                        ([
+                                                            field,
+                                                            label,
+                                                            options,
+                                                            initial,
+                                                        ]) => (
+                                                            <QuestionField
+                                                                key={field}
+                                                                label={label}
+                                                                error={
+                                                                    errors[
+                                                                        `${rowError}.${field}`
+                                                                    ]
+                                                                }
+                                                            >
+                                                                {(id) => (
+                                                                    <QuestionSelect
+                                                                        id={id}
+                                                                        name={`${prefix}[${field}]`}
+                                                                        defaultValue={
+                                                                            initial
+                                                                        }
+                                                                        required
+                                                                    >
+                                                                        {Object.entries(
+                                                                            options,
+                                                                        ).map(
+                                                                            ([
+                                                                                value,
+                                                                                name,
+                                                                            ]) => (
+                                                                                <option
+                                                                                    key={
+                                                                                        value
+                                                                                    }
+                                                                                    value={
+                                                                                        value
+                                                                                    }
+                                                                                >
+                                                                                    {
+                                                                                        name
+                                                                                    }
+                                                                                </option>
+                                                                            ),
+                                                                        )}
+                                                                    </QuestionSelect>
+                                                                )}
+                                                            </QuestionField>
+                                                        ),
+                                                    )}
+                                                    {hasOptions && (
+                                                        <QuestionField
+                                                            label="Jumlah opsi"
+                                                            error={
+                                                                errors[
+                                                                    `${rowError}.option_count`
+                                                                ]
+                                                            }
+                                                        >
+                                                            {(id) => (
+                                                                <QuestionSelect
+                                                                    key={
+                                                                        row.questionType
+                                                                    }
+                                                                    id={id}
+                                                                    name={`${prefix}[option_count]`}
+                                                                    defaultValue=""
+                                                                >
+                                                                    <option value="">
+                                                                        Otomatis
+                                                                    </option>
+                                                                    {Array.from(
+                                                                        {
+                                                                            length:
+                                                                                13 -
+                                                                                minimumOptions,
+                                                                        },
+                                                                        (
+                                                                            _,
+                                                                            offset,
+                                                                        ) => {
+                                                                            const count =
+                                                                                minimumOptions +
+                                                                                offset;
+                                                                            return (
+                                                                                <option
+                                                                                    key={
+                                                                                        count
+                                                                                    }
+                                                                                    value={
+                                                                                        count
+                                                                                    }
+                                                                                >
+                                                                                    {
+                                                                                        count
+                                                                                    }{' '}
+                                                                                    opsi
+                                                                                    (A–
+                                                                                    {answerOptionLetter(
+                                                                                        count -
+                                                                                            1,
+                                                                                    )}
+                                                                                    )
+                                                                                </option>
+                                                                            );
+                                                                        },
+                                                                    )}
+                                                                </QuestionSelect>
+                                                            )}
+                                                        </QuestionField>
+                                                    )}
+                                                    <QuestionField
+                                                        label="Jumlah"
+                                                        error={
+                                                            errors[
+                                                                `${rowError}.count`
+                                                            ]
+                                                        }
+                                                    >
+                                                        {(id) => (
+                                                            <Input
+                                                                id={id}
+                                                                name={`${prefix}[count]`}
+                                                                type="number"
+                                                                min={1}
+                                                                max={
+                                                                    maxQuestions
+                                                                }
+                                                                required
+                                                                value={
+                                                                    row.count
+                                                                }
+                                                                onChange={(
+                                                                    event,
+                                                                ) => {
+                                                                    const count =
+                                                                        event
+                                                                            .target
+                                                                            .value;
+                                                                    setRows(
+                                                                        (
+                                                                            current,
+                                                                        ) =>
+                                                                            current.map(
+                                                                                (
+                                                                                    entry,
+                                                                                ) =>
+                                                                                    entry.id ===
+                                                                                    row.id
+                                                                                        ? {
+                                                                                              ...entry,
+                                                                                              count,
+                                                                                          }
+                                                                                        : entry,
+                                                                            ),
+                                                                    );
+                                                                }}
+                                                            />
+                                                        )}
+                                                    </QuestionField>
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="icon"
+                                                        disabled={
+                                                            rows.length === 1
+                                                        }
+                                                        aria-label={`Hapus baris ${index + 1}`}
+                                                        onClick={() =>
+                                                            setRows((current) =>
+                                                                current.filter(
+                                                                    (entry) =>
+                                                                        entry.id !==
+                                                                        row.id,
+                                                                ),
+                                                            )
+                                                        }
+                                                    >
+                                                        <Trash2 aria-hidden />
+                                                    </Button>
+                                                </div>
+                                            );
+                                        })}
+                                        <div className="flex flex-wrap items-center justify-between gap-3">
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                disabled={
+                                                    total >= maxQuestions ||
+                                                    rows.length >= maxQuestions
+                                                }
+                                                onClick={() => {
+                                                    const id =
+                                                        nextRowId.current++;
+                                                    setRows((current) => [
+                                                        ...current,
+                                                        {
+                                                            id,
+                                                            count: '1',
+                                                            questionType: '',
+                                                        },
+                                                    ]);
+                                                }}
+                                            >
+                                                <Plus aria-hidden /> Tambah
+                                                baris
+                                            </Button>
+                                            <output
+                                                className={
+                                                    total > maxQuestions
+                                                        ? 'text-sm text-destructive'
+                                                        : 'text-sm text-muted-foreground'
+                                                }
+                                            >
+                                                Total {total} / {maxQuestions}{' '}
+                                                soal
+                                            </output>
+                                        </div>
+                                        <InputError
+                                            message={
+                                                errors.composition ??
+                                                (total > maxQuestions
+                                                    ? `Jumlah seluruh soal maksimal ${maxQuestions}.`
+                                                    : undefined)
+                                            }
+                                        />
+                                    </fieldset>
+                                    <AiMarkRules errors={errors} />
                                     <QuestionField
                                         label="Tujuan pembelajaran"
                                         error={errors.objectives}
@@ -258,7 +630,7 @@ function AssistantForm({
                                             />
                                         )}
                                     </QuestionField>
-                                    <div className="grid gap-4 sm:grid-cols-3">
+                                    <div className="grid gap-4 sm:grid-cols-2">
                                         <QuestionField
                                             label="Kelas"
                                             error={errors.grade}
@@ -284,33 +656,6 @@ function AssistantForm({
                                                 />
                                             )}
                                         </QuestionField>
-                                        <QuestionField
-                                            label="Level Bloom"
-                                            error={errors.bloom_level}
-                                        >
-                                            {(id) => (
-                                                <QuestionSelect
-                                                    id={id}
-                                                    name="bloom_level"
-                                                >
-                                                    <option value="">
-                                                        Bebas
-                                                    </option>
-                                                    {[
-                                                        'C1',
-                                                        'C2',
-                                                        'C3',
-                                                        'C4',
-                                                        'C5',
-                                                        'C6',
-                                                    ].map((level) => (
-                                                        <option key={level}>
-                                                            {level}
-                                                        </option>
-                                                    ))}
-                                                </QuestionSelect>
-                                            )}
-                                        </QuestionField>
                                     </div>
                                     <QuestionField
                                         label="Kutipan materi referensi"
@@ -328,13 +673,9 @@ function AssistantForm({
                                     </QuestionField>
                                 </>
                             )}
-                            {(task === 'rewrite' || task === 'generate') && (
+                            {task === 'rewrite' && (
                                 <QuestionField
-                                    label={
-                                        task === 'rewrite'
-                                            ? 'Kesulitan yang diinginkan'
-                                            : 'Kesulitan'
-                                    }
+                                    label="Kesulitan yang diinginkan"
                                     error={errors.difficulty}
                                 >
                                     {(id) => (
@@ -343,9 +684,7 @@ function AssistantForm({
                                             name="difficulty"
                                         >
                                             <option value="">
-                                                {task === 'rewrite'
-                                                    ? 'Pertahankan tingkat sebelumnya'
-                                                    : 'Bebas'}
+                                                Pertahankan tingkat sebelumnya
                                             </option>
                                             <option value="easy">Mudah</option>
                                             <option value="medium">
@@ -402,7 +741,10 @@ function AssistantForm({
                                 disabled={
                                     processing ||
                                     !quotaAvailable ||
-                                    (!source && subjects.length === 0)
+                                    (!source &&
+                                        (subjects.length === 0 ||
+                                            total < 1 ||
+                                            total > maxQuestions))
                                 }
                             >
                                 {processing ? 'Mengirim…' : 'Jalankan AI'}

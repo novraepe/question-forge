@@ -139,7 +139,7 @@ class ParseDocument
             }
         }
 
-        if (count($metadata['TYPE'] ?? []) > 1) {
+        if (count($metadata['TYPE'] ?? []) > 1 || $type === QuestionType::Matching) {
             $type = null;
         }
 

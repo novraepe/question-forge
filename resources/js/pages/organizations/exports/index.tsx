@@ -13,6 +13,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { index, show, store } from '@/routes/organizations/exports';
+import { show as moodleSettings } from '@/routes/organizations/exports/moodle-settings';
 import { index as bank } from '@/routes/organizations/questions';
 import { exportModes, exportStatuses } from '@/types/moodle-export';
 import type { ExportSummary } from '@/types/moodle-export';
@@ -61,9 +62,18 @@ export default function MoodleExports({
         <OrganizationPage
             title="Ekspor Moodle"
             action={
-                <Button variant="outline" asChild>
-                    <Link href={bank(organization.id)}>Bank soal</Link>
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                    {organization.canManage && (
+                        <Button variant="outline" asChild>
+                            <Link href={moodleSettings(organization.id)}>
+                                Pengaturan Moodle
+                            </Link>
+                        </Button>
+                    )}
+                    <Button variant="outline" asChild>
+                        <Link href={bank(organization.id)}>Bank soal</Link>
+                    </Button>
+                </div>
             }
         >
             <section className="space-y-3 rounded-xl border p-4 sm:p-5">
@@ -152,8 +162,10 @@ export default function MoodleExports({
                                     className="flex flex-wrap items-center justify-between gap-3 p-4 hover:bg-muted"
                                 >
                                     <span className="text-sm font-medium">
-                                        {exportModes[job.mode]} ·{' '}
-                                        {job.question_count} soal
+                                        {job.format === 'moodle_mbz'
+                                            ? 'Paket kuis .mbz'
+                                            : exportModes[job.mode]}{' '}
+                                        · {job.question_count} soal
                                         <span className="mt-1 block text-xs text-muted-foreground">
                                             {new Date(
                                                 job.created_at,

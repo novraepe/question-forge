@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class AiCandidates
 {
@@ -49,9 +50,10 @@ class AiCandidates
     }
 
     /** @param array<string, mixed> $result
+     * @param  array<string, mixed>|null  $generationContext
      * @return array<string, mixed>
      */
-    public function normalize(AiJob $job, User $actor, array $result): array
+    public function normalize(AiJob $job, User $actor, array $result, ?array $generationContext = null): array
     {
         $input = $job->input_payload ?? [];
 
@@ -64,8 +66,9 @@ class AiCandidates
         }
 
         if ($job->task === AiTask::Generate) {
+            $input['context'] = $generationContext ?? $input['context'];
             if (count($result['questions']) !== $input['context']['count']) {
-                throw new ProviderFailure('invalid_count', 'Jumlah soal dari provider berbeda dari permintaan. Buat permintaan baru.');
+                throw new ProviderFailure('invalid_count', 'Jumlah soal dari provider berbeda dari permintaan.');
             }
 
             return ['candidates' => array_map(fn (array $question): array => $this->candidate(
@@ -94,7 +97,7 @@ class AiCandidates
     public function find(AiJob $job, int $index): array
     {
         $candidate = $job->output_payload['candidates'][$index] ?? null;
-        abort_unless($job->status === 'completed' && $candidate !== null, 404);
+        abort_unless(($job->generation_parts !== null || $job->status === 'completed') && $candidate !== null, 404);
 
         return $candidate;
     }
@@ -110,7 +113,40 @@ class AiCandidates
     /** @param array<string, mixed> $input */
     public function accept(Organization $organization, AiJob $job, User $actor, int $index, array $input): Question
     {
-        return DB::transaction(function () use ($organization, $job, $actor, $index, $input): Question {
+        return $this->storeDraft($organization, $job, $actor, $index, $input)['question'];
+    }
+
+    /**
+     * @param  list<int>  $indices
+     * @return array{saved: list<int>, already_saved: list<int>, skipped: list<array{index: int, errors: list<string>}>}
+     */
+    public function acceptMany(Organization $organization, AiJob $job, User $actor, array $indices): array
+    {
+        $result = ['saved' => [], 'already_saved' => [], 'skipped' => []];
+
+        foreach ($indices as $index) {
+            try {
+                $draft = $this->storeDraft($organization, $job, $actor, $index, null);
+                $result[$draft['created'] ? 'saved' : 'already_saved'][] = $index;
+            } catch (ValidationException $exception) {
+                $result['skipped'][] = [
+                    'index' => $index, 'errors' => array_values(array_unique(Arr::flatten($exception->errors()))),
+                ];
+            } catch (NotFoundHttpException) {
+                $result['skipped'][] = ['index' => $index, 'errors' => ['Kandidat sudah tidak tersedia.']];
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $input
+     * @return array{question: Question, created: bool}
+     */
+    private function storeDraft(Organization $organization, AiJob $job, User $actor, int $index, ?array $input): array
+    {
+        return DB::transaction(function () use ($organization, $job, $actor, $index, $input): array {
             $scope = Organization::query()->lockForUpdate()->findOrFail($organization->id);
             $locked = $scope->aiJobs()->lockForUpdate()->findOrFail($job->id);
             $locked->setRelation('organization', $scope);
@@ -119,10 +155,11 @@ class AiCandidates
             $existing = $locked->accepted[$index] ?? null;
 
             if ($existing !== null) {
-                return $scope->questions()->findOrFail($existing);
+                return ['question' => $scope->questions()->findOrFail($existing), 'created' => false];
             }
 
-            $this->find($locked, $index);
+            $candidate = $this->find($locked, $index);
+            $input ??= $this->validateDraft($scope, $candidate['draft']);
             $source = $locked->question;
             $validated = $this->prepare->handle($scope, $actor, $input, $source, lockMedia: true);
             $newIds = [];
@@ -148,7 +185,7 @@ class AiCandidates
             $accepted[$index] = $question->id;
             $locked->update(['accepted' => $accepted]);
 
-            return $question;
+            return ['question' => $question, 'created' => true];
         }, attempts: 3);
     }
 
@@ -161,7 +198,7 @@ class AiCandidates
         $errors = [];
 
         try {
-            $validated = Validator::make($draft, $this->rules->for($job->organization, $draft['question_type']))->validate();
+            $validated = $this->validateDraft($job->organization, $draft);
             $this->preview($job, $actor, $validated);
         } catch (ValidationException $exception) {
             foreach ($exception->errors() as $field => $messages) {
@@ -172,6 +209,15 @@ class AiCandidates
         return ['draft' => $draft, 'warnings' => $warnings, 'errors' => $errors];
     }
 
+    /**
+     * @param  array<string, mixed>  $draft
+     * @return array<string, mixed>
+     */
+    private function validateDraft(Organization $organization, array $draft): array
+    {
+        return Validator::make($draft, $this->rules->for($organization, $draft['question_type'] ?? null))->validate();
+    }
+
     /** @param array<string, mixed> $input
      * @param  array<string, mixed>  $result
      * @return array<string, mixed>
@@ -179,6 +225,12 @@ class AiCandidates
     private function generated(array $input, array $result): array
     {
         $type = QuestionType::from($input['context']['question_type']);
+        $requestedOptions = $input['context']['option_count'] ?? null;
+        $actualOptions = count($result['answers']);
+        if ($requestedOptions !== null && $actualOptions !== $requestedOptions) {
+            throw new ProviderFailure('invalid_option_count', "AI menghasilkan {$actualOptions} opsi. Jumlah yang diminta adalah {$requestedOptions}.");
+        }
+
         $answers = array_map(fn (array $answer): array => [
             'answer_json' => $type->isMultipleChoice() ? $this->document($answer['text']) : null,
             'answer_text' => $type->isMultipleChoice() ? '' : trim($answer['text']),
@@ -190,6 +242,12 @@ class AiCandidates
             QuestionType::MultipleChoiceSingle, QuestionType::MultipleChoiceMultiple => ['shuffle_answers' => true],
             QuestionType::TrueFalse => ['correct_answer' => $result['correct_answer']],
             QuestionType::ShortAnswer => ['case_sensitive' => false],
+            QuestionType::Matching => [
+                'shuffle_answers' => true,
+                'matching_pairs' => array_map(fn (array $pair): array => [
+                    'left' => trim($pair['left']), 'right' => trim($pair['right']),
+                ], $result['matching_pairs']),
+            ],
             QuestionType::Essay => [
                 'response_format' => 'editor', 'response_required' => true,
                 'response_field_lines' => 10, 'attachments' => 0, 'grader_info' => null,
@@ -200,9 +258,15 @@ class AiCandidates
             $answers = [['feedback_json' => null], ['feedback_json' => null]];
         }
 
-        if ($type === QuestionType::Essay) {
+        if ($type === QuestionType::Essay || $type === QuestionType::Matching) {
             $answers = [];
         }
+
+        $difficulty = $result['difficulty'];
+        $bloomLevel = $result['bloom_level'];
+        $customMark = $difficulty !== null && $bloomLevel !== null
+            ? ($input['mark_rules'][$difficulty][$bloomLevel] ?? null)
+            : null;
 
         return [
             'name' => trim($result['name']),
@@ -211,10 +275,10 @@ class AiCandidates
             'category_id' => null,
             'content_json' => $this->document($result['prompt']),
             'general_feedback_json' => $this->document($result['general_feedback']),
-            'default_mark' => (string) $result['default_mark'],
+            'default_mark' => (string) ($customMark ?? $result['default_mark']),
             'penalty' => (string) $result['penalty'],
-            'difficulty' => $result['difficulty'],
-            'bloom_level' => $result['bloom_level'],
+            'difficulty' => $difficulty,
+            'bloom_level' => $bloomLevel,
             'config' => $config,
             'answers' => $answers,
         ];

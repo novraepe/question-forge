@@ -5,6 +5,7 @@ use App\Models\OrganizationRole;
 use App\Models\OrganizationUser;
 use App\Models\User;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 
 test('an operator can provision an account and the first organization administrator', function () {
@@ -145,6 +146,79 @@ test('an administrator can add existing accounts, update their roles, and revoke
 
     $this->assertModelMissing($member);
     $this->actingAs($user)->get(route('organizations.show', $organization))->assertNotFound();
+});
+
+test('an administrator can create an account that can sign in and access its organization', function () {
+    $administrator = OrganizationUser::factory()->administrator()->create();
+    $organization = $administrator->organization;
+    $password = 'member-test-password';
+
+    $this->actingAs($administrator->user)->post(route('organizations.memberships.store-account', $organization), [
+        'name' => 'Guru Baru',
+        'email' => 'Guru.Baru@Example.com',
+        'password' => $password,
+        'password_confirmation' => $password,
+        'role' => OrganizationRole::Teacher->value,
+    ])->assertRedirect(route('organizations.memberships.index', $organization));
+
+    $this->assertAuthenticatedAs($administrator->user);
+    $newMember = User::query()->where('email', 'guru.baru@example.com')->sole();
+    expect($newMember->name)->toBe('Guru Baru')
+        ->and($newMember->password)->not->toBe($password)
+        ->and(Hash::check($password, $newMember->password))->toBeTrue()
+        ->and($organization->roleOf($newMember))->toBe(OrganizationRole::Teacher);
+
+    $this->post(route('logout'))->assertRedirect();
+    $this->post(route('login.store'), ['email' => $newMember->email, 'password' => $password])
+        ->assertRedirect(route('dashboard'));
+    $this->assertAuthenticatedAs($newMember);
+    $this->get(route('organizations.show', $organization))->assertOk();
+});
+
+test('new member accounts reject registered emails and mismatched passwords', function () {
+    $administrator = OrganizationUser::factory()->administrator()->create();
+    $organization = $administrator->organization;
+    $existing = User::factory()->create(['email' => 'existing@example.com']);
+    $originalPasswordHash = $existing->password;
+    $submit = route('organizations.memberships.store-account', $organization);
+    $input = [
+        'name' => 'Nama Baru',
+        'email' => 'EXISTING@Example.com',
+        'password' => 'member-test-password',
+        'password_confirmation' => 'member-test-password',
+        'role' => OrganizationRole::Reviewer->value,
+    ];
+
+    $this->actingAs($administrator->user)->postJson($submit, $input)
+        ->assertUnprocessable()->assertJsonValidationErrors('email');
+    $this->postJson($submit, [...$input, 'email' => 'new@example.com', 'password_confirmation' => 'different-password'])
+        ->assertUnprocessable()->assertJsonValidationErrors('password');
+
+    expect($existing->refresh()->password)->toBe($originalPasswordHash);
+    $this->assertDatabaseCount('users', 2);
+    $this->assertDatabaseCount('organization_users', 1);
+});
+
+test('only an administrator of the selected organization can create member accounts', function () {
+    $administrator = OrganizationUser::factory()->administrator()->create();
+    $teacher = OrganizationUser::factory()->for($administrator->organization)->create(['role' => OrganizationRole::Teacher]);
+    $other = Organization::factory()->create();
+    $submit = route('organizations.memberships.store-account', $administrator->organization);
+    $input = [
+        'name' => 'Akun Tanpa Izin',
+        'email' => 'denied@example.com',
+        'password' => 'member-test-password',
+        'password_confirmation' => 'member-test-password',
+        'role' => OrganizationRole::Administrator->value,
+    ];
+
+    $this->post($submit, $input)->assertRedirect(route('login'));
+    $this->actingAs($teacher->user)->post($submit, $input)->assertForbidden();
+    $this->actingAs($administrator->user)->post(route('organizations.memberships.store-account', $other), $input)
+        ->assertNotFound();
+
+    $this->assertDatabaseMissing('users', ['email' => $input['email']]);
+    $this->assertDatabaseCount('organization_users', 2);
 });
 
 test('an administrator cannot change memberships belonging to another organization', function () {

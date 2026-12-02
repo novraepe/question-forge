@@ -5,6 +5,7 @@ use App\Http\Controllers\Organizations\AiCandidateController;
 use App\Http\Controllers\Organizations\AiJobController;
 use App\Http\Controllers\Organizations\DocumentImportController;
 use App\Http\Controllers\Organizations\ExportJobController;
+use App\Http\Controllers\Organizations\MoodleQuizSettingsController;
 use App\Http\Controllers\Organizations\OrganizationController;
 use App\Http\Controllers\Organizations\OrganizationMemberController;
 use App\Http\Controllers\Organizations\QuestionBankController;
@@ -35,6 +36,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 ->names('memberships')
                 ->except('show')
                 ->middleware('can:manage,organization');
+            Route::post('members/accounts', [OrganizationMemberController::class, 'storeAccount'])
+                ->name('memberships.store-account')
+                ->can('manage', 'organization');
 
             Route::prefix('imports')->name('imports.')->group(function (): void {
                 Route::get('/', [DocumentImportController::class, 'index'])->name('index');
@@ -54,6 +58,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::prefix('exports')->name('exports.')->group(function (): void {
                 Route::get('/', [ExportJobController::class, 'index'])->name('index');
                 Route::post('moodle-xml', [ExportJobController::class, 'store'])->middleware('throttle:12,1')->name('store');
+                Route::post('moodle-quiz', [ExportJobController::class, 'storePackage'])->middleware('throttle:12,1')->name('store-package');
+                Route::get('moodle-settings', [MoodleQuizSettingsController::class, 'show'])->can('manage', 'organization')->name('moodle-settings.show');
+                Route::patch('moodle-settings', [MoodleQuizSettingsController::class, 'update'])->can('manage', 'organization')->name('moodle-settings.update');
                 Route::get('{exportJob}', [ExportJobController::class, 'show'])->name('show');
                 Route::get('{exportJob}/download', [ExportJobController::class, 'download'])->name('download');
             });
@@ -62,7 +69,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::get('/', [AiJobController::class, 'index'])->name('index');
                 Route::post('/jobs', [AiJobController::class, 'store'])->middleware('throttle:12,1')->name('store');
                 Route::get('/jobs/{aiJob}', [AiJobController::class, 'show'])->name('show');
+                Route::get('/jobs/{aiJob}/download-rtf', [AiJobController::class, 'downloadRtf'])->name('download-rtf');
                 Route::post('/jobs/{aiJob}/cancel', [AiJobController::class, 'cancel'])->name('cancel');
+                Route::post('/jobs/{aiJob}/retry', [AiJobController::class, 'retry'])->name('retry');
+                Route::post('/jobs/{aiJob}/candidates/bulk-draft', [AiCandidateController::class, 'bulkDraft'])->name('candidates.bulk-draft');
                 Route::get('/jobs/{aiJob}/candidates/{candidate}/edit', [AiCandidateController::class, 'edit'])->whereNumber('candidate')->name('candidates.edit');
                 Route::post('/jobs/{aiJob}/candidates/{candidate}/preview', [AiCandidateController::class, 'preview'])->whereNumber('candidate')->name('candidates.preview');
                 Route::post('/jobs/{aiJob}/candidates/{candidate}', [AiCandidateController::class, 'store'])->whereNumber('candidate')->name('candidates.store');

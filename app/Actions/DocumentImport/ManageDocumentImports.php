@@ -2,6 +2,7 @@
 
 namespace App\Actions\DocumentImport;
 
+use App\Actions\Ai\AiSettings;
 use App\Actions\PrivateStorage;
 use App\Actions\QuestionEditor\SaveQuestion;
 use App\Jobs\ProcessDocumentImport;
@@ -24,7 +25,7 @@ class ManageDocumentImports
 {
     private const string QueueUnavailable = 'Antrean impor tidak tersedia. Coba ulangi.';
 
-    public function __construct(private ImportDrafts $drafts, private SaveQuestion $questions) {}
+    public function __construct(private ImportDrafts $drafts, private SaveQuestion $questions, private AiSettings $aiSettings) {}
 
     public function start(Organization $organization, User $actor, UploadedFile $file, bool $allowAi): ImportBatch
     {
@@ -48,10 +49,14 @@ class ManageDocumentImports
             $batch = DB::transaction(function () use ($organization, $actor, $diskName, $path, $name, $format, $allowAi, $atomicQueue): ImportBatch {
                 $scope = Organization::query()->lockForUpdate()->findOrFail($organization->id);
                 Gate::forUser($actor)->authorize('create', [Question::class, $scope]);
+                $aiAllowed = $allowAi && $scope->allowsImportAi();
+                $aiDestination = $aiAllowed
+                    ? ($this->aiSettings->fingerprint(AiSettings::DocumentImport, $this->aiSettings->get(AiSettings::DocumentImport)) ?? 'disabled')
+                    : null;
                 $batch = $scope->imports()->create([
                     'uploaded_by' => $actor->id, 'disk' => $diskName, 'file_path' => $path, 'original_filename' => $name,
                     'file_type' => $format, 'status' => 'queued', 'generation' => 1,
-                    'ai_allowed' => $allowAi && $scope->allowsImportAi(),
+                    'ai_allowed' => $aiAllowed, 'ai_destination' => $aiDestination,
                     'parser_version' => ParseDocument::Version, 'template_version' => '1',
                 ]);
 

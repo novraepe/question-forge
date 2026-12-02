@@ -16,15 +16,20 @@ class InitialQuestionDraft
         $requiredCount = match ($type) {
             QuestionType::MultipleChoiceMultiple, QuestionType::MultipleChoiceSingle, QuestionType::TrueFalse => 2,
             QuestionType::ShortAnswer => 1,
-            QuestionType::Essay => 0,
+            QuestionType::Essay, QuestionType::Matching => 0,
         };
 
         if ($type === QuestionType::TrueFalse && ! array_key_exists('correct_answer', $config)) {
             $config['correct_answer'] = null;
         }
 
-        if ($type === QuestionType::Essay) {
+        if ($type === QuestionType::Essay || $type === QuestionType::Matching) {
             $answers = [];
+        }
+
+        if ($type === QuestionType::Matching) {
+            $config['shuffle_answers'] ??= true;
+            $config['matching_pairs'] = array_pad($config['matching_pairs'] ?? [], 3, ['left' => '', 'right' => '']);
         }
 
         $answers = array_pad($answers, $requiredCount, []);

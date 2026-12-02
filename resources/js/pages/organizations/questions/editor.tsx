@@ -103,6 +103,7 @@ function defaultAnswers(type: QuestionType): QuestionAnswerInput[] {
         case 'short_answer':
             return [blankAnswer('100')];
         case 'essay':
+        case 'matching':
             return [];
     }
 }
@@ -232,6 +233,13 @@ function EditorForm({
             answers,
             config: {
                 ...current.config,
+                matching_pairs:
+                    type === 'matching'
+                        ? Array.from({ length: 3 }, () => ({
+                              left: '',
+                              right: '',
+                          }))
+                        : undefined,
                 correct_answer:
                     reviewingCandidate && type === 'true_false'
                         ? null

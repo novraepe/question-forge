@@ -4,6 +4,7 @@ namespace App\Actions\Ai;
 
 use App\Actions\Ai\Providers\AiProviders;
 use App\Actions\Ai\Providers\ProviderFailure;
+use App\Actions\Ai\Providers\ProviderOutput;
 use App\Models\AiJob;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -46,14 +47,7 @@ class RunAiJob
         }
 
         $schema = $this->output->schema($job->task);
-        $provider = $this->providers->resolve($job->provider, $job->model);
-        $result = $provider->complete(
-            'questionforge_'.$job->task->value.'_v1',
-            $this->prompt->instructions($job->task),
-            json_encode($job->input_payload['context'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-            $schema,
-            5000,
-        );
+        $result = $this->complete($job, $job->input_payload['context'], $schema);
 
         $usage = ['input_tokens' => $result->inputTokens, 'output_tokens' => $result->outputTokens, 'latency_ms' => $result->latencyMs];
         AiJob::query()->whereKey($id)->whereIn('status', ['processing', 'cancelled'])->update($usage);
@@ -80,5 +74,22 @@ class RunAiJob
             'status' => $status, 'provider' => $job->provider,
             'task' => $job->task->value, 'model' => $job->model, ...$usage,
         ]);
+    }
+
+    /** @param array<string, mixed> $context
+     * @param  array<string, mixed>  $schema
+     */
+    public function complete(AiJob $job, array $context, array $schema): ProviderOutput
+    {
+        $composition = $job->prompt_version === AiPrompt::CompositionVersion;
+        $destination = $job->input_payload['ai_destination'] ?? null;
+
+        return $this->providers->resolve($job->provider, $job->model, $destination, serverOnly: $destination === null)->complete(
+            'questionforge_'.$job->task->value.($composition ? '_v2' : '_v1'),
+            $this->prompt->instructions($job->task, $composition),
+            json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            $schema,
+            5000,
+        );
     }
 }

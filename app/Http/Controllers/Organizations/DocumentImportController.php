@@ -72,7 +72,7 @@ class DocumentImportController extends Controller
         $rawType = $payload['question_type'] ?? $request->string('type')->toString();
         $type = QuestionType::tryFrom($rawType);
 
-        if ($type === null) {
+        if ($type === null || $type === QuestionType::Matching) {
             return to_route('organizations.imports.show', [$organization, $import]);
         }
 

@@ -7,6 +7,7 @@ import {
     useOrganization,
 } from '@/components/organizations/organization-page';
 import { MoodleExportButton } from '@/components/questions/moodle-export-button';
+import { MoodleQuizDialog } from '@/components/questions/moodle-quiz-dialog';
 import { Pagination } from '@/components/organizations/pagination';
 import {
     QuestionField,
@@ -17,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { bulk, create, index, show } from '@/routes/organizations/questions';
 import { index as reviewIndex } from '@/routes/organizations/reviews';
+import type { MoodleCourse } from '@/types/moodle-export';
 import type { Paginated } from '@/types/organization';
 import {
     questionActions,
@@ -35,6 +37,8 @@ type BankQuestion = {
     name: string;
     question_type: QuestionType;
     status: QuestionStatus;
+    default_mark: string;
+    version: number;
     subject: string | null;
     category: string | null;
     author: string | null;
@@ -51,6 +55,7 @@ type Props = {
     authors: QuestionOption[];
     reviewQueue: boolean;
     requiresReview: boolean;
+    moodleCourses: MoodleCourse[];
 };
 
 const difficulty = { easy: 'Mudah', medium: 'Sedang', hard: 'Sulit' };
@@ -91,6 +96,7 @@ function BankContent({
     authors,
     reviewQueue,
     requiresReview,
+    moodleCourses,
 }: Props) {
     const organization = useOrganization();
     const bankRoute = reviewQueue ? reviewIndex : index;
@@ -289,6 +295,17 @@ function BankContent({
                             }}
                             label="Ekspor soal dipilih"
                         />
+                    )}
+                    {selected.length > 0 && moodleCourses.length > 0 && (
+                        <MoodleQuizDialog
+                            courses={moodleCourses}
+                            questions={questions.data.filter((question) =>
+                                selected.includes(question.id),
+                            )}
+                        />
+                    )}
+                    {moodleCourses.length > 0 && (
+                        <MoodleQuizDialog courses={moodleCourses} />
                     )}
                 </div>
             )}

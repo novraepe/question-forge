@@ -11,6 +11,7 @@ export const aiStatuses = {
     queued: 'Dalam antrean',
     processing: 'Sedang diproses',
     completed: 'Siap ditinjau',
+    completed_with_warnings: 'Sebagian soal siap',
     cancelled: 'Dibatalkan',
     failed: 'Gagal',
     expired: 'Hasil telah kedaluwarsa',
@@ -24,3 +25,20 @@ export const aiProviders: Record<string, string> = {
 
 export type AiTask = keyof typeof aiTasks;
 export type AiStatus = keyof typeof aiStatuses;
+import type { QuestionType } from '@/types/question';
+
+export const aiDifficulties = {
+    easy: 'Mudah',
+    medium: 'Sedang',
+    hard: 'Sulit',
+};
+
+export const aiCognitiveLevels = { lots: 'LOTS (C1–C3)', hots: 'HOTS (C4–C6)' };
+
+export type AiCompositionRow = {
+    question_type: QuestionType;
+    difficulty: keyof typeof aiDifficulties;
+    cognitive_level: keyof typeof aiCognitiveLevels;
+    count: number;
+    option_count?: number;
+};

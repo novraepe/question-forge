@@ -272,3 +272,56 @@ test('the database connection queues the exact selection and expired artifacts a
     Storage::disk('local')->assertMissing($ready->file_path);
     expect($job->fresh()->status)->toBe('expired')->and($job->fresh()->question_count)->toBe(1);
 });
+
+test('matching pairs can be updated duplicated and exported as Moodle subquestions', function () {
+    Storage::fake('local');
+    $teacher = OrganizationUser::factory()->create();
+    $organization = $teacher->organization;
+    $pairs = [
+        ['left' => 'Indonesia & ASEAN', 'right' => 'Jakarta'],
+        ['left' => 'Thailand', 'right' => 'Bangkok'],
+        ['left' => 'Vietnam', 'right' => 'Hà Nội'],
+    ];
+    $input = [
+        ...essayDraft(),
+        'name' => 'Pasangkan negara dengan ibu kota',
+        'question_type' => 'matching',
+        'difficulty' => null,
+        'bloom_level' => null,
+        'config' => ['shuffle_answers' => false, 'matching_pairs' => $pairs],
+    ];
+    $store = route('organizations.questions.store', $organization);
+
+    $this->actingAs($teacher->user)->postJson($store, [
+        ...$input, 'config' => ['shuffle_answers' => false, 'matching_pairs' => [
+            ...$pairs, ['left' => 'Malaysia', 'right' => ' BANGKOK '],
+        ]],
+    ])->assertUnprocessable()->assertJsonValidationErrors('config.matching_pairs.3.right');
+
+    $this->post($store, $input)->assertRedirect();
+    $question = $organization->questions()->sole();
+    $pairs[2]['right'] = 'Hanoi';
+    $this->patch(route('organizations.questions.update', [$organization, $question]), [
+        ...$input, 'version' => $question->version,
+        'config' => ['shuffle_answers' => true, 'matching_pairs' => $pairs],
+    ])->assertRedirect();
+
+    $this->getJson(route('organizations.questions.revision', [$organization, $question, $question->revisions()->oldest('version')->firstOrFail()]))
+        ->assertOk()->assertJsonPath('config_json.matching_pairs.2.right', 'Hà Nội');
+
+    $this->post(route('organizations.questions.duplicate', [$organization, $question]))->assertRedirect();
+    $copy = $organization->questions()->where('id', '!=', $question->id)->sole();
+    expect($copy->config_json['matching_pairs'])->toBe($pairs);
+
+    $this->post(route('organizations.exports.store', $organization), ['mode' => 'selection', 'question_ids' => [$copy->id]])
+        ->assertRedirect();
+    $job = $organization->exportJobs()->sole();
+    expect($job->status)->toBe('completed');
+    $xml = new SimpleXMLElement(Storage::disk('local')->get($job->file_path));
+    $exported = $xml->xpath('/quiz/question[@type="matching"]')[0];
+    expect((string) $exported->shuffleanswers)->toBe('true')
+        ->and(count($exported->answer))->toBe(0)
+        ->and(count($exported->subquestion))->toBe(3)
+        ->and((string) $exported->subquestion[0]->text)->toBe('Indonesia & ASEAN')
+        ->and((string) $exported->subquestion[2]->answer->text)->toBe('Hanoi');
+});

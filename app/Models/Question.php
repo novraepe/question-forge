@@ -13,7 +13,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-/** @property QuestionType $question_type */
+/**
+ * @property QuestionType $question_type
+ * @property array<string, mixed> $config_json
+ */
 #[Fillable([
     'subject_id', 'category_id', 'created_by', 'name', 'question_type', 'question_text',
     'content_json', 'config_json', 'general_feedback', 'general_feedback_json',

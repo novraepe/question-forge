@@ -14,11 +14,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * @property array<string, array{path: string, mime: string, size: int, checksum: string, name: string}>|null $assets
  * @property list<string>|null $warnings
+ * @property string|null $ai_destination
  * @property CarbonImmutable|null $purged_at
  */
 #[Fillable([
     'uploaded_by', 'disk', 'file_path', 'original_filename', 'file_type', 'status', 'generation',
-    'ai_allowed', 'parser_version', 'template_version', 'total_questions', 'parsed_questions',
+    'ai_allowed', 'ai_destination', 'parser_version', 'template_version', 'total_questions', 'parsed_questions',
     'failed_questions', 'assets', 'warnings', 'error_summary', 'purged_at',
 ])]
 class ImportBatch extends Model

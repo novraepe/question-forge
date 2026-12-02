@@ -2,6 +2,7 @@
 
 namespace App\Actions\DocumentImport;
 
+use App\Actions\Ai\AiSettings;
 use App\Actions\Ai\Providers\ChatCompletionsProvider;
 use App\Actions\Ai\Providers\ProviderFailure;
 use App\Models\ImportBatch;
@@ -17,20 +18,26 @@ Return contiguous, non-overlapping ranges covering the provided blocks in order.
 For evidence, quote a non-empty substring from the first block of that range. Return only ranges, types, and evidence. Never reconstruct, infer, or add an answer key or any question text.
 PROMPT;
 
+    public function __construct(private AiSettings $aiSettings) {}
+
     /** @param list<array<string, mixed>> $blocks
      * @return list<array{blocks: list<array<string, mixed>>, warnings: list<string>, inferredType: string|null}>
      */
     public function suggest(ImportBatch $batch, array $blocks, ParseDocument $parser): array
     {
-        $url = config('document-import.ai.url');
-        $key = config('document-import.ai.key');
-        $model = config('document-import.ai.model');
-
-        if (! $batch->ai_allowed || ! $batch->organization->allowsImportAi()
-            || ! is_string($url) || ! str_starts_with($url, 'https://')
-            || ! is_string($key) || $key === '' || ! is_string($model) || $model === '' || count($blocks) > 80) {
+        if (! $batch->ai_allowed || ! $batch->organization->allowsImportAi() || count($blocks) > 80) {
             return [];
         }
+
+        $configuration = $this->aiSettings->get(AiSettings::DocumentImport, serverOnly: $batch->ai_destination === null);
+        $destination = $this->aiSettings->fingerprint(AiSettings::DocumentImport, $configuration);
+        if ($destination === null || ($batch->ai_destination !== null && $batch->ai_destination !== $destination)) {
+            return [];
+        }
+
+        $url = (string) $this->aiSettings->endpoint(AiSettings::DocumentImport, $configuration);
+        $key = (string) $configuration['key'];
+        $model = (string) $configuration['model'];
 
         $snippets = [];
 
@@ -72,7 +79,7 @@ PROMPT;
         foreach ($ranges as $range) {
             if (! is_array($range) || count($range) !== 4 || ($range['start'] ?? null) !== $expected
                 || ! is_int($range['end'] ?? null) || $range['end'] < $expected || $range['end'] > count($blocks)
-                || ! array_key_exists('type', $range) || ($range['type'] !== null && (! is_string($range['type']) || QuestionType::tryFrom($range['type']) === null))
+                || ! array_key_exists('type', $range) || ($range['type'] !== null && ! in_array($range['type'], QuestionType::documentImportValues(), true))
                 || ! is_string($range['evidence'] ?? null) || trim($range['evidence']) === ''
                 || ! str_contains($snippets[$expected - 1]['text'], $range['evidence'])) {
                 return [];
@@ -98,7 +105,7 @@ PROMPT;
                 'type' => 'object', 'additionalProperties' => false, 'required' => ['start', 'end', 'type', 'evidence'],
                 'properties' => [
                     'start' => ['type' => 'integer'], 'end' => ['type' => 'integer'],
-                    'type' => ['type' => ['string', 'null'], 'enum' => [...array_column(QuestionType::cases(), 'value'), null]],
+                    'type' => ['type' => ['string', 'null'], 'enum' => [...QuestionType::documentImportValues(), null]],
                     'evidence' => ['type' => 'string'],
                 ],
             ]]],

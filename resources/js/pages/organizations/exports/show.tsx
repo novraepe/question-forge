@@ -16,6 +16,13 @@ type Job = ExportSummary & {
     file_size: number | null;
     warnings: ExportIssue[] | null;
     errors: ExportIssue[] | null;
+    quiz: {
+        course_id: number;
+        course_name: string;
+        base_url: string;
+        title: string;
+        maximum_grade: string;
+    } | null;
 };
 
 function Diagnostics({
@@ -69,7 +76,7 @@ export default function MoodleExportDetails({ job }: { job: Job }) {
 
     return (
         <OrganizationPage
-            title="Ekspor Moodle XML"
+            title={job.quiz ? 'Paket kuis Moodle' : 'Ekspor Moodle XML'}
             action={
                 <Button variant="outline" asChild>
                     <Link href={index(organization.id)}>
@@ -97,13 +104,44 @@ export default function MoodleExportDetails({ job }: { job: Job }) {
                     {new Date(job.created_at).toLocaleString('id-ID')} ·{' '}
                     {job.exporter_version}
                 </p>
+                {job.quiz && (
+                    <div className="space-y-1 text-sm">
+                        <p className="font-medium">{job.quiz.title}</p>
+                        <p>
+                            {job.quiz.course_name} · Nilai maksimum kuis{' '}
+                            {new Intl.NumberFormat('id-ID', {
+                                maximumFractionDigits: 5,
+                            }).format(Number(job.quiz.maximum_grade))}
+                        </p>
+                    </div>
+                )}
                 {ready && (
                     <div className="space-y-2">
                         <Button asChild>
                             <a href={download.url([organization.id, job.id])}>
-                                <Download aria-hidden /> Unduh Moodle XML
+                                <Download aria-hidden />{' '}
+                                {job.quiz
+                                    ? 'Unduh paket .mbz'
+                                    : 'Unduh Moodle XML'}
                             </a>
                         </Button>
+                        {job.quiz && (
+                            <div className="space-y-2 text-sm">
+                                <p>
+                                    Buka kursus tujuan, pilih Restore, lalu
+                                    pulihkan paket sebagai aktivitas baru ke
+                                    kursus yang sudah ada. Kuis masih
+                                    tersembunyi sampai ditampilkan kepada siswa.
+                                </p>
+                                <Button variant="outline" asChild>
+                                    <a
+                                        href={`${job.quiz.base_url}/course/view.php?id=${job.quiz.course_id}`}
+                                    >
+                                        Buka kursus Moodle
+                                    </a>
+                                </Button>
+                            </div>
+                        )}
                         {job.expires_at && (
                             <p className="text-sm text-muted-foreground">
                                 Unduhan tersedia hingga{' '}

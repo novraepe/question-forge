@@ -6,6 +6,7 @@ export const questionTypes = {
     true_false: 'Benar / salah',
     short_answer: 'Jawaban singkat',
     essay: 'Esai',
+    matching: 'Menjodohkan',
 };
 
 export const essayResponseFormats = {
@@ -23,6 +24,10 @@ export function isMultipleChoice(type: QuestionType) {
     );
 }
 
+export function answerOptionLetter(index: number): string {
+    return String.fromCharCode(65 + index);
+}
+
 export type QuestionConfig = {
     shuffle_answers: boolean;
     correct_answer: boolean | null;
@@ -32,6 +37,7 @@ export type QuestionConfig = {
     response_field_lines: number;
     attachments: number;
     grader_info: string | null;
+    matching_pairs?: { left: string; right: string }[];
 };
 
 export type QuestionAnswerInput = {

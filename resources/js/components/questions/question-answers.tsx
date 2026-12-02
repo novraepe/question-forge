@@ -1,4 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react';
+import InputError from '@/components/input-error';
 import {
     QuestionField,
     QuestionSelect,
@@ -6,7 +7,11 @@ import {
 import { RichTextEditor } from '@/components/questions/rich-text-editor';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { essayResponseFormats, isMultipleChoice } from '@/types/question';
+import {
+    answerOptionLetter,
+    essayResponseFormats,
+    isMultipleChoice,
+} from '@/types/question';
 import type {
     QuestionAnswerInput,
     QuestionConfig,
@@ -41,6 +46,111 @@ export function QuestionAnswers({
 }) {
     const type = data.question_type;
     const multiple = isMultipleChoice(type);
+
+    if (type === 'matching') {
+        const pairs = data.config.matching_pairs ?? [];
+
+        return (
+            <section className="space-y-4 rounded-xl border p-4 sm:p-5">
+                <h2 className="font-semibold">Pasangan jawaban</h2>
+                <p className="text-sm text-muted-foreground">
+                    Isi 3–12 pasangan. Setiap isian pada sisi yang sama harus
+                    berbeda.
+                </p>
+                <InputError message={errors['config.matching_pairs']} />
+                {pairs.map((pair, index) => (
+                    <div
+                        key={index}
+                        className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_auto]"
+                    >
+                        {(['left', 'right'] as const).map((side) => (
+                            <QuestionField
+                                key={side}
+                                label={
+                                    side === 'left'
+                                        ? `Pernyataan ${index + 1}`
+                                        : `Pasangan ${index + 1}`
+                                }
+                                error={
+                                    errors[
+                                        `config.matching_pairs.${index}.${side}`
+                                    ]
+                                }
+                            >
+                                {(id) => (
+                                    <Input
+                                        id={id}
+                                        value={pair[side]}
+                                        required
+                                        maxLength={255}
+                                        onChange={(event) =>
+                                            setConfig(
+                                                'matching_pairs',
+                                                pairs.map((entry, position) =>
+                                                    position === index
+                                                        ? {
+                                                              ...entry,
+                                                              [side]: event
+                                                                  .target.value,
+                                                          }
+                                                        : entry,
+                                                ),
+                                            )
+                                        }
+                                    />
+                                )}
+                            </QuestionField>
+                        ))}
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            aria-label={`Hapus pasangan ${index + 1}`}
+                            disabled={pairs.length <= 3}
+                            onClick={() =>
+                                setConfig(
+                                    'matching_pairs',
+                                    pairs.filter(
+                                        (_, position) => position !== index,
+                                    ),
+                                )
+                            }
+                        >
+                            <Trash2 aria-hidden />
+                        </Button>
+                    </div>
+                ))}
+                <div className="flex flex-wrap items-center gap-4">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        disabled={pairs.length >= 12}
+                        onClick={() =>
+                            setConfig('matching_pairs', [
+                                ...pairs,
+                                { left: '', right: '' },
+                            ])
+                        }
+                    >
+                        <Plus aria-hidden /> Tambah pasangan
+                    </Button>
+                    <label className="flex items-center gap-2 text-sm">
+                        <input
+                            type="checkbox"
+                            checked={data.config.shuffle_answers}
+                            onChange={(event) =>
+                                setConfig(
+                                    'shuffle_answers',
+                                    event.target.checked,
+                                )
+                            }
+                        />
+                        Acak urutan pernyataan
+                    </label>
+                </div>
+            </section>
+        );
+    }
 
     if (type === 'essay') {
         return (
@@ -220,7 +330,9 @@ export function QuestionAnswers({
                 const label =
                     type === 'true_false'
                         ? trueFalseOptions[index]
-                        : (multiple ? 'Pilihan ' : 'Jawaban ') + (index + 1);
+                        : multiple
+                          ? `Pilihan ${answerOptionLetter(index)}`
+                          : `Jawaban ${index + 1}`;
                 const field = 'answers.' + index + '.';
 
                 return (

@@ -6,9 +6,12 @@ use App\Models\Organization;
 use App\Models\OrganizationRole;
 use App\Models\OrganizationUser;
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
+use SensitiveParameter;
 
 class ManageOrganizationMembers
 {
@@ -26,12 +29,28 @@ class ManageOrganizationMembers
                 throw ValidationException::withMessages(['email' => 'Pengguna ini sudah menjadi anggota organisasi.']);
             }
 
-            $lockedOrganization->memberships()->create([
-                'user_id' => $user->id,
-                'role' => $role,
-                'joined_at' => now(),
-            ]);
+            $this->attach($lockedOrganization, $user, $role);
         });
+    }
+
+    public function createAccount(
+        Organization $organization,
+        string $name,
+        string $email,
+        #[SensitiveParameter] string $password,
+        OrganizationRole $role,
+    ): void {
+        $passwordHash = Hash::make($password);
+
+        DB::transaction(function () use ($organization, $name, $email, $passwordHash, $role): void {
+            try {
+                $user = User::query()->create(['name' => $name, 'email' => $email, 'password' => $passwordHash]);
+            } catch (UniqueConstraintViolationException) {
+                throw ValidationException::withMessages(['email' => 'Akun dengan email ini sudah terdaftar.']);
+            }
+
+            $this->attach($this->lockForManagement($organization), $user, $role);
+        }, attempts: 3);
     }
 
     public function changeRole(Organization $organization, OrganizationUser $membership, OrganizationRole $role): bool
@@ -70,6 +89,15 @@ class ManageOrganizationMembers
         Gate::authorize('manage', $lockedOrganization);
 
         return $lockedOrganization;
+    }
+
+    private function attach(Organization $organization, User $user, OrganizationRole $role): void
+    {
+        $organization->memberships()->create([
+            'user_id' => $user->id,
+            'role' => $role,
+            'joined_at' => now(),
+        ]);
     }
 
     private function ensureAnotherAdministrator(Organization $organization, OrganizationUser $membership, string $field): void
