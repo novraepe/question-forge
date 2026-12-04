@@ -1,6 +1,6 @@
-import { Link, useForm, useHttp } from '@inertiajs/react';
+import { Link, router, useForm, useHttp } from '@inertiajs/react';
 import { ArrowLeft, Eye, Save } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import InputError from '@/components/input-error';
 import {
@@ -152,7 +152,39 @@ function EditorForm({
     aiCandidate,
 }: Props) {
     const organization = useOrganization();
-    const form = useForm<QuestionInput>(initialInput(question));
+    const form = useForm<QuestionInput>(
+        aiCandidate
+            ? `ai-editor:${organization.id}:${aiCandidate.jobId}:${aiCandidate.index}`
+            : undefined,
+        initialInput(question),
+    );
+    const guardChanges = Boolean(
+        aiCandidate && (form.isDirty || form.processing),
+    );
+
+    useEffect(() => {
+        if (!guardChanges) {
+            return;
+        }
+
+        const removeGuard = router.on('before', (event) => {
+            if (event.detail.visit.method === 'get') {
+                return window.confirm(
+                    'Perubahan soal belum disimpan. Tinggalkan editor?',
+                );
+            }
+        });
+        const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+            event.preventDefault();
+            event.returnValue = '';
+        };
+        window.addEventListener('beforeunload', warnBeforeUnload);
+
+        return () => {
+            removeGuard();
+            window.removeEventListener('beforeunload', warnBeforeUnload);
+        };
+    }, [guardChanges]);
     const [answerKeys, setAnswerKeys] = useState(() =>
         form.data.answers.map((_, i) => i),
     );

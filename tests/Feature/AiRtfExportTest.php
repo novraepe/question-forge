@@ -15,7 +15,8 @@ test('generated AI questions download as an editable RTF with separate answers a
     $choices = array_map(fn (int $i): array => ['answer_json' => editorDocument("Opsi {$i}"), 'fraction' => $i === 5 ? '100' : '0'], range(1, 5));
     $job = AiJob::factory()->for($teacher->organization)->create([
         'user_id' => $teacher->user_id,
-        'status' => 'completed_with_warnings',
+        'status' => 'completed',
+        'input_payload' => ['context' => ['count' => 7]],
         'output_payload' => ['candidates' => [
             $build('multiple_choice_single', [
                 'name' => 'Kafe café 😀',
@@ -41,9 +42,10 @@ test('generated AI questions download as an editable RTF with separate answers a
                 ]],
             ]),
             $build('essay', ['name' => 'Esai akhir']),
-            9 => [
-                ...$build('multiple_choice_single', ['name' => 'Kunci kosong', 'answers' => [
-                    ['answer_json' => editorDocument('Belum dinilai'), 'fraction' => ''],
+            [
+                ...$build('multiple_choice_single', ['name' => 'Tinjau soal', 'answers' => [
+                    ['answer_json' => editorDocument('Benar'), 'fraction' => '100'],
+                    ['answer_json' => editorDocument('Salah'), 'fraction' => '0'],
                 ]]),
                 'warnings' => ['Periksa soal ini.'],
             ],
@@ -66,10 +68,10 @@ test('generated AI questions download as an editable RTF with separate answers a
     $text = implode("\n", array_map(app(ParseDocument::class)->plain(...), $document->blocks));
     [$questions, $keys] = explode('Kunci jawaban dan catatan guru', $text);
     expect($rtf)->toStartWith('{\rtf1')->toContain('\page')
-        ->and($questions)->toContain('1. Kafe café 😀', 'Tentukan {x} dari C:\folder \pict.', 'Bobot 2.5', 'E. Opsi 5', 'B. Salah', 'A. Tiga pasangan', '7. Kunci kosong')
+        ->and($questions)->toContain('1. Kafe café 😀', 'Tentukan {x} dari C:\folder \pict.', 'Bobot 2.5', 'E. Opsi 5', 'B. Salah', 'A. Tiga pasangan', '7. Tinjau soal')
         ->not->toContain('2. A (60%), B (40%)')
         ->and($keys)->toContain('1. E', '2. A (60%), B (40%)', '3. B. Salah', '4. Jawaban singkat',
-            '5. 1–C, 2–B, 3–A', '6. Penilaian manual', '7. Kunci perlu diperiksa', 'Periksa soal ini.');
+            '5. 1–C, 2–B, 3–A', '6. Penilaian manual', '7. A', 'Periksa soal ini.');
 });
 
 test('RTF download only exposes available generation output to its requester in the correct organization', function () {
@@ -79,6 +81,7 @@ test('RTF download only exposes available generation output to its requester in 
     $job = AiJob::factory()->for($teacher->organization)->create([
         'user_id' => $teacher->user_id,
         'status' => 'processing',
+        'input_payload' => ['context' => ['count' => 1]],
         'output_payload' => ['candidates' => [['draft' => essayDraft(), 'warnings' => [], 'errors' => []]]],
     ]);
     $download = route('organizations.ai.download-rtf', [$teacher->organization, $job]);
@@ -86,6 +89,8 @@ test('RTF download only exposes available generation output to its requester in 
     $this->get($download)->assertRedirect(route('login'));
     $this->actingAs($other->user)->get($download)->assertNotFound();
     $this->actingAs($teacher->user)->get(route('organizations.ai.download-rtf', [$wrongOrganization, $job]))->assertNotFound();
+    $this->get($download)->assertNotFound();
+    $job->update(['status' => 'completed']);
     $this->get($download)->assertOk();
     $job->update(['status' => 'expired']);
     $this->get($download)->assertNotFound();

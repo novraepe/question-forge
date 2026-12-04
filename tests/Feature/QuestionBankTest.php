@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\AiJob;
 use App\Models\OrganizationUser;
 use App\Models\Question;
 use App\Models\QuestionCategory;
@@ -184,4 +185,28 @@ test('restoring revisions appends a new draft and retains the current and prior 
         ->and($question->status)->toBe('draft');
     $this->assertDatabaseHas('question_revisions', ['question_id' => $question->id, 'version' => 2, 'change_summary' => 'Isi soal diperbarui']);
     expect($question->revisions()->where('version', 2)->sole()->snapshot['question']['name'])->toBe('Revisi baru');
+});
+
+test('an AI handoff lists only accessible saved questions for the owner of that request', function () {
+    $teacher = OrganizationUser::factory()->create();
+    $organization = $teacher->organization;
+    $other = OrganizationUser::factory()->for($organization)->create();
+    $saved = Question::factory()->count(16)->for($organization)->for($teacher->user, 'author')->create();
+    Question::factory()->for($organization)->for($teacher->user, 'author')->create();
+    $inaccessible = Question::factory()->for($organization)->for($other->user, 'author')->create();
+    $foreign = Question::factory()->for($teacher->user, 'author')->create();
+    $job = AiJob::factory()->for($organization)->create([
+        'user_id' => $teacher->user_id,
+        'status' => 'completed',
+        'accepted' => [...$saved->modelKeys(), $inaccessible->id, $foreign->id],
+    ]);
+    $url = route('organizations.questions.index', [$organization, 'ai_job' => $job->id]);
+
+    $this->actingAs($teacher->user)->get($url)->assertInertia(fn (Assert $page) => $page
+        ->where('aiJob', $job->id)
+        ->where('questions.total', 16)
+        ->where('questions.last_page', 1)
+        ->where('questions.data', fn ($data) => collect($data)->pluck('id')->sort()->values()->all() === $saved->pluck('id')->sort()->values()->all()));
+
+    $this->actingAs($other->user)->get($url)->assertNotFound();
 });

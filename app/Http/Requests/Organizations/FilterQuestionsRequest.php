@@ -13,7 +13,7 @@ class FilterQuestionsRequest extends FormRequest
     /** @return array<string, list<mixed>> */
     public function rules(): array
     {
-        return self::filterRules($this->filled('from'));
+        return [...self::filterRules($this->filled('from')), 'ai_job' => ['nullable', 'ulid']];
     }
 
     /** @return array<string, list<mixed>> */

@@ -41,4 +41,17 @@ export type AiCompositionRow = {
     cognitive_level: keyof typeof aiCognitiveLevels;
     count: number;
     option_count?: number;
+    topic_id?: number;
+    topic?: string | null;
 };
+
+export type AiModelChoice = {
+    connection_id: string;
+    name: string;
+    provider: string;
+    model: string;
+};
+
+export function aiModelChoiceValue(connectionId: string, model: string) {
+    return JSON.stringify([connectionId, model]);
+}

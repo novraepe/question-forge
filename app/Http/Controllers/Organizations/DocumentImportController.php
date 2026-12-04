@@ -40,6 +40,7 @@ class DocumentImportController extends Controller
                 ->latest()->orderByDesc('id')->paginate(15, ['id', 'original_filename', 'status', 'file_type', 'total_questions']),
             'maxUploadMb' => min((int) config('document-import.max_upload_mb'), UploadedFile::getMaxFilesize() / 1024 ** 2),
             'canUseAi' => $organization->allowsImportAi(),
+            'templateVersion' => ParseDocument::TemplateVersion,
         ]);
     }
 
@@ -72,7 +73,7 @@ class DocumentImportController extends Controller
         $rawType = $payload['question_type'] ?? $request->string('type')->toString();
         $type = QuestionType::tryFrom($rawType);
 
-        if ($type === null || $type === QuestionType::Matching) {
+        if ($type === null) {
             return to_route('organizations.imports.show', [$organization, $import]);
         }
 
@@ -155,7 +156,11 @@ class DocumentImportController extends Controller
     {
         Gate::authorize('create', [Question::class, $organization]);
 
-        return response()->download(resource_path("templates/import/questionforge.{$format}"));
+        return response()->download(
+            resource_path("templates/import/questionforge.{$format}"),
+            'questionforge-v'.ParseDocument::TemplateVersion.".{$format}",
+            ['Cache-Control' => 'no-store'],
+        )->setPrivate();
     }
 
     /** @return array<string, mixed> */
@@ -180,6 +185,7 @@ class DocumentImportController extends Controller
             'prompt' => mb_substr($parser->plain($payload['content_json'] ?? ['type' => 'doc']), 0, 500),
             'feedback' => mb_substr($parser->plain($payload['general_feedback_json'] ?? ['type' => 'doc']), 0, 500),
             'answers' => $answers,
+            'matching_pairs' => $type === QuestionType::Matching->value ? ($payload['config']['matching_pairs'] ?? []) : [],
         ];
     }
 }

@@ -14,7 +14,7 @@ enum QuestionType: string
     /** @return list<string> */
     public static function documentImportValues(): array
     {
-        return array_values(array_diff(array_column(self::cases(), 'value'), [self::Matching->value]));
+        return array_column(self::cases(), 'value');
     }
 
     public function isMultipleChoice(): bool

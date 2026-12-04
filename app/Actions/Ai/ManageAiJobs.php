@@ -2,7 +2,6 @@
 
 namespace App\Actions\Ai;
 
-use App\Actions\Ai\Providers\AiProviders;
 use App\Jobs\ProcessAiJob;
 use App\Jobs\QueueConnection;
 use App\Models\AiJob;
@@ -22,15 +21,18 @@ class ManageAiJobs
 {
     private const string QueueUnavailable = 'Antrean AI tidak tersedia. Coba lagi.';
 
-    public function __construct(private AiProviders $providers, private AiPrompt $prompt, private AiCandidates $candidates, private AiGeneration $generation, private AiSettings $settings) {}
+    public function __construct(private AiPrompt $prompt, private AiCandidates $candidates, private AiGeneration $generation, private AiSettings $settings, private AiGenerationTopics $topics, private AiConnectionCatalog $catalog) {}
 
     /** @param array<string, mixed> $input */
-    public function start(Organization $organization, User $actor, array $input): AiJob
+    public function start(Organization $organization, User $actor, array $input, ?AiJob $original = null): AiJob
     {
         $atomicQueue = QueueConnection::sharesApplicationTransaction();
-        [$job, $dispatch] = DB::transaction(function () use ($organization, $actor, $input, $atomicQueue): array {
+        [$job, $dispatch] = DB::transaction(function () use ($organization, $actor, $input, $atomicQueue, $original): array {
             $scope = Organization::query()->lockForUpdate()->findOrFail($organization->id);
             Gate::forUser($actor)->authorize('create', [Question::class, $scope]);
+            $savedInput = $original === null ? null : $this->savedGeneration(
+                $scope->aiJobs()->lockForUpdate()->findOrFail($original->id), $actor,
+            );
             $key = strtolower($input['idempotency_key']);
             $existing = $scope->aiJobs()->where('user_id', $actor->id)->where('idempotency_key', $key)->first();
 
@@ -41,11 +43,18 @@ class ManageAiJobs
             }
 
             $configuration = $this->settings->get(AiSettings::Assistant);
-            $provider = $this->providers->configured($configuration);
+            $selection = isset($input['ai_connection_id'])
+                ? ['connection_id' => $input['ai_connection_id'], 'model' => $input['ai_model']]
+                : null;
+            $destination = $this->catalog->select($selection, $configuration);
 
-            if ($provider === null) {
+            if ($destination === null) {
+                if ($selection !== null) {
+                    throw ValidationException::withMessages(['ai_model' => 'Model ini sudah tidak tersedia. Pilih model aktif lain.']);
+                }
                 throw ValidationException::withMessages(['ai' => 'Provider AI belum dikonfigurasi. Hubungi administrator.']);
             }
+            $choice = $destination['choice'];
 
             $usage = $this->usage($scope, $actor, $configuration);
             if ($usage['organization']['jobs'] >= $usage['organization']['limit'] || $usage['user']['jobs'] >= $usage['user']['limit']) {
@@ -60,21 +69,40 @@ class ManageAiJobs
                 $source->load('answers');
             }
 
-            $payload = $this->payload($scope, $task, $source, $input);
-            $payload['ai_destination'] = $this->settings->fingerprint(AiSettings::Assistant, $configuration);
+            if ($savedInput !== null && ! $scope->subjects()->whereKey($savedInput['subject_id'])->where('is_active', true)->exists()) {
+                throw ValidationException::withMessages(['ai' => 'Mata pelajaran sudah tidak aktif. Buka formulir terisi dan pilih mata pelajaran lain.']);
+            }
+            $payload = $savedInput === null
+                ? $this->payload($scope, $task, $source, $input)
+                : Arr::except($savedInput, ['ai_connection', 'ai_connection_name', 'ai_destination']);
+            if ($task === AiTask::Generate) {
+                $payload['mark_total'] ??= AiGenerationMarks::Total;
+            }
+            $payload['ai_destination'] = $this->settings->fingerprint(AiSettings::Assistant, $destination['configuration']);
+            if ($choice['connection_id'] !== AiConnectionCatalog::Legacy) {
+                $payload['ai_connection'] = $choice['connection_id'];
+                $payload['ai_connection_name'] = $choice['name'];
+            }
             $composition = $payload['composition'] ?? null;
 
             $job = $scope->aiJobs()->create([
-                ...$provider,
+                'provider' => $choice['provider'],
+                'model' => $choice['model'],
                 'user_id' => $actor->id,
                 'question_id' => $source?->id,
                 'source_version' => $source?->version,
                 'idempotency_key' => $key,
                 'task' => $task,
-                'prompt_version' => $composition === null ? AiPrompt::Version : AiPrompt::CompositionVersion,
+                'prompt_version' => match (true) {
+                    isset($payload['topics']) => AiPrompt::TopicCompositionVersion,
+                    $composition !== null => AiPrompt::CompositionVersion,
+                    default => AiPrompt::Version,
+                },
                 'input_payload' => $payload,
                 'status' => 'queued',
-                'generation_parts' => $composition === null ? null : $this->generation->parts($composition),
+                'generation_parts' => $task === AiTask::Generate
+                    ? $this->generation->parts($composition ?? [['count' => $payload['context']['count']]])
+                    : null,
             ]);
 
             if ($atomicQueue) {
@@ -100,6 +128,44 @@ class ManageAiJobs
         }
 
         return $job;
+    }
+
+    /** @return array<string, mixed> */
+    public function savedGeneration(AiJob $job, User $actor): array
+    {
+        Gate::forUser($actor)->authorize('view', $job);
+        abort_unless($job->task === AiTask::Generate, 404);
+        $input = $job->input_payload;
+        if (! isset($input['subject_id'], $input['context']) || $job->status === 'expired' || $job->generationCount() < 1) {
+            throw ValidationException::withMessages(['ai' => 'Pengaturan permintaan ini sudah tidak tersedia.']);
+        }
+
+        return $input;
+    }
+
+    /** @return array<string, mixed> */
+    public function duplicateFields(AiJob $job, User $actor): array
+    {
+        $input = $this->savedGeneration($job, $actor);
+        $context = $input['context'];
+        $composition = $input['composition'] ?? [];
+        $topics = [];
+        foreach ($input['topics'] ?? [] as $id => $topic) {
+            $topics[] = ['id' => $id, ...$topic];
+        }
+        if ($topics === [] && $composition !== []) {
+            $topics[] = ['id' => 1, 'name' => $context['topic'], 'scope' => ''];
+            $composition = array_map(fn (array $row): array => [...$row, 'topic_id' => 1], $composition);
+        }
+
+        return [
+            'id' => $job->id, 'subject_id' => $input['subject_id'], 'topics' => $topics,
+            'composition' => $composition, 'mark_rules' => $input['mark_rules'] ?? [],
+            'reference_sources' => $input['reference_sources'] ?? [],
+            'context' => Arr::only($context, ['topic', 'question_type', 'count', 'difficulty', 'bloom_level', 'grade', 'objectives', 'reference', 'instructions', 'language']),
+            'connection_id' => $input['ai_connection'] ?? AiConnectionCatalog::Legacy,
+            'provider' => $job->provider, 'model' => $job->model,
+        ];
     }
 
     private function dispatch(AiJob $job, bool $atomic): void
@@ -191,12 +257,14 @@ class ManageAiJobs
             if (isset($input['composition'])) {
                 return [
                     ...$payload,
+                    ...(isset($input['topics']) ? $this->topics->snapshot($input['topics'], $input['reference_sources'] ?? []) : []),
                     'context' => $context,
                     'composition' => array_map(fn (array $row): array => [
                         'question_type' => $row['question_type'],
                         'difficulty' => $row['difficulty'],
                         'cognitive_level' => $row['cognitive_level'],
                         'count' => (int) $row['count'],
+                        ...(isset($row['topic_id']) ? ['topic_id' => (int) $row['topic_id']] : []),
                         ...(isset($row['option_count']) ? ['option_count' => (int) $row['option_count']] : []),
                     ], $input['composition']),
                 ];

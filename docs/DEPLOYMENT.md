@@ -9,6 +9,11 @@ server. - MySQL for application data, queues, cache, and sessions. - Queue worke
 scheduler. - Private file storage. - HTTPS. - Backup destination. -
 Optional isolated document-conversion worker.
 
+Install Poppler's `pdftotext` on the web server to preview PDF text as an
+Asisten AI reference. Set `AI_REFERENCE_PDFTOTEXT` if the executable is
+outside `/usr/bin/pdftotext`. The upload form uses the smaller of 5 MB and
+the PHP upload limit per file.
+
 ## 2. Environments
 
 Maintain separate: - Local development. - Automated test/CI. -
@@ -160,6 +165,14 @@ API keys over the network. To approve additional custom HTTPS destinations,
 set `AI_SETTINGS_ALLOWED_ORIGINS` to comma-separated origins with optional
 ports. The origins of both existing server-configured AI URLs are included
 automatically.
+
+In **Settings → AI**, a platform administrator can add independent
+connections and enable models for question generation. **Ambil daftar
+model** and **Tes koneksi** use the current form values. The structured
+probe sends a small synthetic request and may use provider quota. Save
+the connection to publish its enabled models, then set the assistant
+default. Jobs keep their selected connection and model across retries.
+Rotating the key at the same endpoint also applies to queued jobs.
 
 Set `AI_DEFAULT_PROVIDER` to `openai`, `anthropic`, or
 `openai_compatible`. Set `AI_DEFAULT_MODEL` and inject `AI_API_KEY` on

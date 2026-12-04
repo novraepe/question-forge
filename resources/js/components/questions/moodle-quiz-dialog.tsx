@@ -33,13 +33,17 @@ const marks = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 5 });
 export function MoodleQuizDialog({
     courses,
     questions: initialQuestions,
+    disabled = false,
 }: {
     courses: MoodleCourse[];
     questions?: QuizQuestion[];
+    disabled?: boolean;
 }) {
     const organization = useOrganization();
     const [open, setOpen] = useState(false);
-    const [questions, setQuestions] = useState<QuizQuestion[]>([]);
+    const [questions, setQuestions] = useState<QuizQuestion[]>(
+        initialQuestions ?? [],
+    );
     const [questionMarks, setQuestionMarks] = useState<Record<string, string>>(
         {},
     );
@@ -51,7 +55,7 @@ export function MoodleQuizDialog({
         course_id: '',
         title: '',
         maximum_grade: '100',
-        question_ids: [] as string[],
+        question_ids: initialQuestions?.map(({ id }) => id) ?? [],
         question_versions: [] as number[],
         question_marks: [] as string[],
     });
@@ -68,45 +72,39 @@ export function MoodleQuizDialog({
         if (form.processing) {
             return;
         }
-        if (value) {
+        if (value && !form.data.request_key) {
             const key = Array.from(
                 crypto.getRandomValues(new Uint8Array(16)),
                 (byte) => byte.toString(16).padStart(2, '0'),
             ).join('');
-            form.setData({
-                ...form.data,
-                request_key: key,
-                question_ids: initialQuestions?.map(({ id }) => id) ?? [],
-            });
-            setQuestions(initialQuestions ?? []);
-            setQuestionMarks({});
+            form.setData('request_key', key);
+        }
+        if (value && filtered && questions.length === 0 && !loading) {
             setLoadError(undefined);
-            form.clearErrors();
-            if (filtered) {
-                setLoading(true);
-                router.reload({
-                    only: ['moodleQuizQuestions'],
-                    onSuccess: ({ props }) => {
-                        const result = props.moodleQuizQuestions as
-                            | FilteredQuestions
-                            | undefined;
-                        if (!result || result.overLimit) {
-                            setLoadError(
-                                result?.overLimit
-                                    ? 'Hasil filter lebih dari 200 soal. Persempit filter sebelum membuat paket.'
-                                    : 'Pilihan soal gagal dimuat.',
-                            );
-                            return;
-                        }
-                        setQuestions(result.questions);
-                        form.setData(
-                            'question_ids',
-                            result.questions.map(({ id }) => id),
+            setLoading(true);
+            router.reload({
+                only: ['moodleQuizQuestions'],
+                onSuccess: ({ props }) => {
+                    const result = props.moodleQuizQuestions as
+                        | FilteredQuestions
+                        | undefined;
+                    if (!result || result.overLimit) {
+                        setLoadError(
+                            result?.overLimit
+                                ? 'Hasil filter lebih dari 200 soal. Persempit filter sebelum membuat paket.'
+                                : 'Pilihan soal gagal dimuat. Tutup dialog dan coba lagi.',
                         );
-                    },
-                    onFinish: () => setLoading(false),
-                });
-            }
+                        return;
+                    }
+
+                    setQuestions(result.questions);
+                    form.setData(
+                        'question_ids',
+                        result.questions.map(({ id }) => id),
+                    );
+                },
+                onFinish: () => setLoading(false),
+            });
         }
         setOpen(value);
     }
@@ -128,10 +126,8 @@ export function MoodleQuizDialog({
     return (
         <Dialog open={open} onOpenChange={changeOpen}>
             <DialogTrigger asChild>
-                <Button type="button" variant="outline">
-                    {filtered
-                        ? 'Paket kuis dari hasil filter'
-                        : 'Buat paket kuis Moodle'}
+                <Button type="button" variant="outline" disabled={disabled}>
+                    Aktivitas kuis Moodle (.mbz)
                 </Button>
             </DialogTrigger>
             <DialogContent className="max-h-[90vh] overflow-y-auto">

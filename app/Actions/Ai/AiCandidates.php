@@ -71,9 +71,14 @@ class AiCandidates
                 throw new ProviderFailure('invalid_count', 'Jumlah soal dari provider berbeda dari permintaan.');
             }
 
-            return ['candidates' => array_map(fn (array $question): array => $this->candidate(
-                $job, $actor, $this->generated($input, $question), $question['warnings'],
-            ), $result['questions'])];
+            return ['candidates' => array_map(function (array $question) use ($job, $actor, $input): array {
+                $candidate = $this->candidate($job, $actor, $this->generated($input, $question), $question['warnings']);
+                if (($question['reference_status'] ?? null) === 'insufficient') {
+                    $candidate['errors']['reference'] = 'Materi belum cukup untuk memastikan soal atau kunci. Tinjau dan koreksi sebelum menyimpan.';
+                }
+
+                return $candidate;
+            }, $result['questions'])];
         }
 
         $source = $input['draft'];
@@ -122,6 +127,10 @@ class AiCandidates
      */
     public function acceptMany(Organization $organization, AiJob $job, User $actor, array $indices): array
     {
+        if ($job->task === AiTask::Generate && ! $job->generationReady()) {
+            throw ValidationException::withMessages(['ai' => 'Simpan draf tersedia setelah semua soal valid.']);
+        }
+
         $result = ['saved' => [], 'already_saved' => [], 'skipped' => []];
 
         foreach ($indices as $index) {
@@ -158,7 +167,14 @@ class AiCandidates
                 return ['question' => $scope->questions()->findOrFail($existing), 'created' => false];
             }
 
+            if ($locked->task === AiTask::Generate && ! $locked->generationReady()) {
+                throw ValidationException::withMessages(['ai' => 'Simpan draf tersedia setelah semua soal valid.']);
+            }
+
             $candidate = $this->find($locked, $index);
+            if ($input === null && isset($candidate['errors']['reference'])) {
+                throw ValidationException::withMessages(['reference' => $candidate['errors']['reference']]);
+            }
             $input ??= $this->validateDraft($scope, $candidate['draft']);
             $source = $locked->question;
             $validated = $this->prepare->handle($scope, $actor, $input, $source, lockMedia: true);
@@ -218,6 +234,34 @@ class AiCandidates
         return Validator::make($draft, $this->rules->for($organization, $draft['question_type'] ?? null))->validate();
     }
 
+    /** @param array{draft: array<string, mixed>, warnings: list<string>, errors: array<string, string>} $item
+     * @return array{draft: array<string, mixed>, warnings: list<string>, errors: array<string, string>}
+     */
+    public function revalidateGenerated(AiJob $job, User $actor, array $item): array
+    {
+        $draft = $item['draft'];
+        foreach (['default_mark' => [0.00001, 99999], 'penalty' => [0, 1]] as $field => [$min, $max]) {
+            if (isset($draft[$field]) && is_numeric($draft[$field])) {
+                $draft[$field] = $this->aiDecimal($draft[$field], $min, $max);
+            }
+        }
+        $candidate = $this->candidate($job, $actor, $draft, $item['warnings']);
+        if (isset($item['errors']['reference'])) {
+            $candidate['errors']['reference'] = $item['errors']['reference'];
+        }
+
+        return $candidate;
+    }
+
+    private function aiDecimal(int|float|string $value, float $min, float $max): string
+    {
+        $number = (float) $value;
+
+        return is_finite($number) && $number >= $min && $number <= $max
+            ? rtrim(rtrim(number_format($number, 5, '.', ''), '0'), '.')
+            : (string) $value;
+    }
+
     /** @param array<string, mixed> $input
      * @param  array<string, mixed>  $result
      * @return array<string, mixed>
@@ -225,10 +269,21 @@ class AiCandidates
     private function generated(array $input, array $result): array
     {
         $type = QuestionType::from($input['context']['question_type']);
+        foreach (['difficulty', 'bloom_level'] as $field) {
+            if (isset($input['context'][$field]) && $result[$field] !== $input['context'][$field]) {
+                throw new ProviderFailure('composition_mismatch', 'Kesulitan atau level Bloom tidak sesuai permintaan.');
+            }
+        }
         $requestedOptions = $input['context']['option_count'] ?? null;
         $actualOptions = count($result['answers']);
         if ($requestedOptions !== null && $actualOptions !== $requestedOptions) {
             throw new ProviderFailure('invalid_option_count', "AI menghasilkan {$actualOptions} opsi. Jumlah yang diminta adalah {$requestedOptions}.");
+        }
+        if ($type->isMultipleChoice()) {
+            $options = array_map(fn (array $answer): string => mb_strtolower(trim($answer['text'])), $result['answers']);
+            if (count(array_unique($options)) !== $actualOptions) {
+                throw new ProviderFailure('duplicate_options', 'Opsi jawaban harus berbeda.');
+            }
         }
 
         $answers = array_map(fn (array $answer): array => [
@@ -275,8 +330,8 @@ class AiCandidates
             'category_id' => null,
             'content_json' => $this->document($result['prompt']),
             'general_feedback_json' => $this->document($result['general_feedback']),
-            'default_mark' => (string) ($customMark ?? $result['default_mark']),
-            'penalty' => (string) $result['penalty'],
+            'default_mark' => $customMark ?? (isset($input['mark_total']) ? '1' : $this->aiDecimal($result['default_mark'], 0.00001, 99999)),
+            'penalty' => '0',
             'difficulty' => $difficulty,
             'bloom_level' => $bloomLevel,
             'config' => $config,

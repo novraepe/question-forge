@@ -4,6 +4,7 @@ namespace App\Actions\DocumentImport;
 
 use App\Models\ImportBatch;
 use App\Models\Question;
+use App\Models\QuestionType;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -121,7 +122,11 @@ class RunDocumentImport
                 $payload = $candidate['parsed_payload'];
 
                 if (in_array($candidate['answer_key_status'], ['missing', 'ambiguous'], true)) {
-                    $errors['answers'] = 'Tetapkan kunci jawaban sebelum konfirmasi.';
+                    if ($payload['question_type'] === QuestionType::Matching->value) {
+                        $errors['config.matching_pairs'] = 'Lengkapi atau koreksi pasangan jawaban sebelum konfirmasi.';
+                    } else {
+                        $errors['answers'] = 'Tetapkan kunci jawaban sebelum konfirmasi.';
+                    }
                 }
 
                 try {

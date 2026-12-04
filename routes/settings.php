@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Ai\AiSettings;
+use App\Http\Controllers\Settings\AiConnectionController;
 use App\Http\Controllers\Settings\AiSettingsController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
@@ -29,6 +30,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::prefix('settings/ai')->name('ai-settings.')->middleware('can:manage-ai-settings')->group(function (): void {
         Route::get('/', [AiSettingsController::class, 'edit'])->name('edit');
+        Route::prefix('connections')->name('connections.')->group(function (): void {
+            Route::post('/', [AiConnectionController::class, 'store'])->name('store');
+            Route::patch('default', [AiConnectionController::class, 'setDefault'])->name('default');
+            Route::patch('{connection}', [AiConnectionController::class, 'update'])->whereUlid('connection')->name('update');
+            Route::post('discover', [AiConnectionController::class, 'discover'])->middleware('throttle:10,1')->name('discover');
+            Route::post('probe', [AiConnectionController::class, 'probe'])->middleware('throttle:10,1')->name('probe');
+        });
         Route::patch('{section}', [AiSettingsController::class, 'update'])
             ->whereIn('section', [AiSettings::Assistant, AiSettings::DocumentImport])->name('update');
         Route::delete('{section}', [AiSettingsController::class, 'reset'])

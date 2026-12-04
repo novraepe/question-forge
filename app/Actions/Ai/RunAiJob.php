@@ -6,6 +6,7 @@ use App\Actions\Ai\Providers\AiProviders;
 use App\Actions\Ai\Providers\ProviderFailure;
 use App\Actions\Ai\Providers\ProviderOutput;
 use App\Models\AiJob;
+use App\Models\AiTask;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -23,7 +24,7 @@ class RunAiJob
     public function handle(string $id): void
     {
         $job = DB::transaction(function () use ($id): ?AiJob {
-            $record = AiJob::query()->lockForUpdate()->find($id);
+            $record = AiJob::query()->whereNull('generation_parts')->lockForUpdate()->find($id);
 
             if ($record === null || ! in_array($record->status, ['queued', 'processing'], true)) {
                 return null;
@@ -50,13 +51,13 @@ class RunAiJob
         $result = $this->complete($job, $job->input_payload['context'], $schema);
 
         $usage = ['input_tokens' => $result->inputTokens, 'output_tokens' => $result->outputTokens, 'latency_ms' => $result->latencyMs];
-        AiJob::query()->whereKey($id)->whereIn('status', ['processing', 'cancelled'])->update($usage);
+        AiJob::query()->whereKey($id)->whereNull('generation_parts')->whereIn('status', ['processing', 'cancelled'])->update($usage);
         $normalized = $this->candidates->normalize($job, $actor, $this->output->decode($result->text, $schema));
 
         $status = DB::transaction(function () use ($id, $actor, $normalized): string {
             $record = AiJob::query()->lockForUpdate()->findOrFail($id);
 
-            if ($record->status !== 'processing') {
+            if ($record->status !== 'processing' || $record->generation_parts !== null) {
                 return $record->status;
             }
 
@@ -64,9 +65,12 @@ class RunAiJob
                 throw new ProviderFailure('access_revoked', 'Akses ke permintaan atau soal sumber telah dicabut.');
             }
 
-            $record->update(['output_payload' => $normalized, 'status' => 'completed', 'finished_at' => now()]);
+            $status = $record->task === AiTask::Generate
+                && array_any($normalized['candidates'], fn (array $candidate): bool => $candidate['errors'] !== [])
+                ? 'completed_with_warnings' : 'completed';
+            $record->update(['output_payload' => $normalized, 'status' => $status, 'finished_at' => now()]);
 
-            return 'completed';
+            return $status;
         });
 
         Log::info('ai_assistant.response', [
@@ -81,15 +85,28 @@ class RunAiJob
      */
     public function complete(AiJob $job, array $context, array $schema): ProviderOutput
     {
-        $composition = $job->prompt_version === AiPrompt::CompositionVersion;
+        $scoped = $job->prompt_version === AiPrompt::TopicCompositionVersion;
+        $composition = $scoped || $job->prompt_version === AiPrompt::CompositionVersion;
         $destination = $job->input_payload['ai_destination'] ?? null;
+        $referenceRequired = isset($schema['properties']['questions']['items']['properties']['reference_status']);
+        $instructions = $this->prompt->instructions($job->task, $composition, $scoped, $referenceRequired);
+        if (isset($job->input_payload['mark_total'])) {
+            $instructions .= "\nSet default_mark to 1. The application assigns final marks.";
+        }
+        if (! $scoped && $referenceRequired) {
+            $instructions .= "\nUse the supplied reference for factual content and the answer key. Set reference_status to supported only when the material supports both. Otherwise use insufficient.";
+        }
+        if (isset($context['validation_feedback'])) {
+            $instructions .= "\nThe supplied validation_feedback describes the earlier validation failure. Generate a replacement that satisfies the same requirements.";
+        }
 
-        return $this->providers->resolve($job->provider, $job->model, $destination, serverOnly: $destination === null)->complete(
-            'questionforge_'.$job->task->value.($composition ? '_v2' : '_v1'),
-            $this->prompt->instructions($job->task, $composition),
-            json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-            $schema,
-            5000,
-        );
+        return $this->providers->resolve($job->provider, $job->model, $destination,
+            serverOnly: $destination === null, connectionId: $job->input_payload['ai_connection'] ?? null)->complete(
+                'questionforge_'.$job->task->value.($scoped ? '_v3' : ($composition ? '_v2' : '_v1')),
+                $instructions,
+                json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                $schema,
+                5000,
+            );
     }
 }

@@ -6,7 +6,9 @@ use App\Models\QuestionType;
 
 class ParseDocument
 {
-    public const string Version = 'template-1.0';
+    public const string Version = 'template-1.2';
+
+    public const string TemplateVersion = '2';
 
     /**
      * @param  list<array<string, mixed>>  $blocks
@@ -85,16 +87,20 @@ class ParseDocument
     {
         $metadata = [];
         $options = [];
+        $pairs = [];
         $body = [];
         $feedback = [];
         $warnings = $section['warnings'];
         $mode = 'body';
         $type = QuestionType::tryFrom($section['inferredType'] ?? '');
+        $firstBlock = $section['blocks'][0] ?? ['type' => 'paragraph'];
+        $escaped = strtoupper($this->marker($firstBlock)) === TemplateText::EncodingMarker;
+        $blocks = $escaped ? array_slice($section['blocks'], 1) : $section['blocks'];
 
-        foreach ($section['blocks'] as $block) {
+        foreach ($blocks as $block) {
             $text = $this->marker($block);
 
-            if (preg_match('/^(TYPE|NAME|MARK|PENALTY|CASE_SENSITIVE|SHUFFLE|ANSWER|DIFFICULTY|BLOOM|FEEDBACK)\s*:\s*(.*)$/iu', $text, $capture) === 1) {
+            if (preg_match(TemplateText::MetadataPattern, $text, $capture) === 1) {
                 $field = strtoupper($capture[1]);
 
                 if ($field === 'FEEDBACK') {
@@ -115,6 +121,14 @@ class ParseDocument
                 continue;
             }
 
+            if ($type === QuestionType::Matching && preg_match('/^PAIR\s*:\s*(.*)$/iu', $text, $capture) === 1) {
+                [$left, $right] = array_pad(TemplateText::fields($capture[1], $escaped, 2), 2, '');
+                $pairs[] = ['left' => $left, 'right' => $right];
+                $mode = 'body';
+
+                continue;
+            }
+
             if ($mode !== 'feedback' && ($type === null || $type->isMultipleChoice())
                 && preg_match('/^([A-L])[.)]\s+\S/iu', $text, $label) === 1
                 && preg_match('/^[A-L][.)]\s+/iu', $text, $prefix) === 1) {
@@ -130,6 +144,10 @@ class ParseDocument
                 continue;
             }
 
+            if ($escaped && str_starts_with($text, '\\')) {
+                $block = $this->stripPrefix($block, 1);
+            }
+
             if ($mode === 'feedback') {
                 $feedback[] = $block;
             } elseif ($mode === 'body') {
@@ -139,7 +157,7 @@ class ParseDocument
             }
         }
 
-        if (count($metadata['TYPE'] ?? []) > 1 || $type === QuestionType::Matching) {
+        if (count($metadata['TYPE'] ?? []) > 1) {
             $type = null;
         }
 
@@ -158,6 +176,7 @@ class ParseDocument
         }
 
         $answers = [];
+        $keys = [];
         $config = [];
 
         if ($type?->isMultipleChoice()) {
@@ -192,24 +211,59 @@ class ParseDocument
             $config = ['correct_answer' => $keyStatus === 'found' ? $boolean : null];
             $answers = [['feedback_json' => null], ['feedback_json' => null]];
         } elseif ($type === QuestionType::ShortAnswer) {
-            foreach ($keyStatus === 'found' ? explode('|', $key) : [''] as $text) {
-                $answers[] = ['answer_text' => trim($text), 'fraction' => $keyStatus === 'found' ? '100' : ''];
+            foreach ($keyStatus === 'found' ? TemplateText::fields($key, $escaped) : [''] as $text) {
+                $answers[] = ['answer_text' => $text, 'fraction' => $keyStatus === 'found' ? '100' : ''];
             }
             $config = ['case_sensitive' => strtolower($metadata['CASE_SENSITIVE'][0] ?? 'false') === 'true'];
         } elseif ($type === QuestionType::Essay) {
             $config = ['response_format' => 'editor', 'response_required' => true, 'response_field_lines' => 10, 'attachments' => 0, 'grader_info' => null];
+        } elseif ($type === QuestionType::Matching) {
+            $config = [
+                'matching_pairs' => $pairs,
+                'shuffle_answers' => strtolower($metadata['SHUFFLE'][0] ?? 'true') !== 'false',
+            ];
+            $keyStatus = match (true) {
+                $pairs === [] => 'missing',
+                isset($metadata['ANSWER']),
+                array_any($pairs, fn (array $pair): bool => $pair['left'] === '' || $pair['right'] === '') => 'ambiguous',
+                default => 'found',
+            };
+        }
+
+        $fractionLines = $metadata['FRACTIONS'] ?? [];
+        if (count($fractionLines) > 1 || ($fractionLines[0] ?? '') !== '') {
+            $labels = $type?->isMultipleChoice() ? array_keys($options) : range(1, count($answers));
+            $fractions = $keyStatus === 'found' && count($fractionLines) === 1 && ($type?->isMultipleChoice() || $type === QuestionType::ShortAnswer)
+                ? $this->fractions($fractionLines[0], $labels, $type->isMultipleChoice() ? $keys : null)
+                : null;
+
+            if ($fractions === null) {
+                $keyStatus = 'ambiguous';
+                $warnings[] = 'Periksa FRACTIONS. Isi nilai setiap jawaban dan pastikan sesuai dengan kunci jawaban.';
+            }
+
+            if ($type?->isMultipleChoice() || $type === QuestionType::ShortAnswer) {
+                foreach ($answers as $index => &$answer) {
+                    $answer['fraction'] = $fractions[$labels[$index]] ?? '';
+                }
+                unset($answer);
+            }
         }
 
         if ($keyStatus === 'missing') {
-            $warnings[] = 'Kunci jawaban tidak ditemukan. Isi kunci secara manual.';
+            $warnings[] = $type === QuestionType::Matching
+                ? 'Pasangan jawaban tidak ditemukan. Tambahkan pasangan di editor.'
+                : 'Kunci jawaban tidak ditemukan. Isi kunci secara manual.';
         } elseif ($keyStatus === 'ambiguous') {
-            $warnings[] = 'Kunci atau pilihan jawaban ambigu. Tetapkan kunci secara manual.';
+            $warnings[] = $type === QuestionType::Matching
+                ? 'Periksa setiap baris PAIR. Isi kedua sisi pasangan dan gunakan PAIR untuk menuliskan kunci.'
+                : 'Kunci atau pilihan jawaban ambigu. Tetapkan kunci secara manual.';
         }
 
         return [
             'raw_content' => ['text' => implode("\n", array_map($this->plain(...), $section['blocks']))],
             'parsed_payload' => [
-                'name' => $metadata['NAME'][0] ?? 'Soal '.$index,
+                'name' => isset($metadata['NAME'][0]) && $escaped ? TemplateText::decode($metadata['NAME'][0]) : ($metadata['NAME'][0] ?? 'Soal '.$index),
                 'question_type' => $type?->value,
                 'content_json' => $this->document($body),
                 'general_feedback_json' => $feedback === [] ? null : $this->document($feedback),
@@ -223,6 +277,40 @@ class ParseDocument
             'answer_key_status' => $keyStatus,
             'warnings' => array_values(array_unique($warnings)),
         ];
+    }
+
+    /**
+     * @param  list<string|int>  $labels
+     * @param  list<string>|null  $keys
+     * @return array<string|int, string>|null
+     */
+    private function fractions(string $line, array $labels, ?array $keys): ?array
+    {
+        $fractions = [];
+        foreach (explode(',', $line) as $entry) {
+            if (preg_match('/^([A-L]|[1-9]|1[0-2])\s*=\s*(-?\d{1,3}(?:\.\d{1,5})?)$/iD', trim($entry), $match) !== 1) {
+                return null;
+            }
+
+            $label = strtoupper($match[1]);
+            if (isset($fractions[$label])) {
+                return null;
+            }
+            $fractions[$label] = $match[2];
+        }
+
+        if (count($labels) !== count($fractions) || array_diff($labels, array_keys($fractions)) !== []) {
+            return null;
+        }
+
+        if ($keys !== null) {
+            $positive = array_keys(array_filter($fractions, fn (string $fraction): bool => (float) $fraction > 0));
+            if (count($keys) !== count($positive) || array_diff($keys, $positive) !== []) {
+                return null;
+            }
+        }
+
+        return $fractions;
     }
 
     /** @param array<string, mixed> $block */

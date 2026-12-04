@@ -31,7 +31,7 @@ import {
 import type { ImportBatchSummary } from '@/types/document-import';
 import type { Paginated } from '@/types/organization';
 import { questionTypes } from '@/types/question';
-import type { QuestionType } from '@/types/question';
+import type { QuestionConfig, QuestionType } from '@/types/question';
 
 type Batch = ImportBatchSummary & {
     parsed_questions: number;
@@ -54,6 +54,7 @@ type Item = {
     prompt: string;
     feedback: string;
     answers: { text: string; fraction: string | null }[];
+    matching_pairs: NonNullable<QuestionConfig['matching_pairs']>;
     warnings: string[];
     errors: Record<string, string>;
 };
@@ -309,6 +310,25 @@ function BatchContent({
                                     ))}
                                 </ol>
                             )}
+                            {item.matching_pairs.length > 0 && (
+                                <div className="space-y-1 text-sm">
+                                    <p className="font-medium">
+                                        Pasangan jawaban
+                                    </p>
+                                    <ol className="list-decimal space-y-1 ps-5 break-words">
+                                        {item.matching_pairs.map(
+                                            ({ left, right }, index) => (
+                                                <li key={index}>
+                                                    {left ||
+                                                        'Pernyataan kosong'}
+                                                    {' → '}
+                                                    {right || 'Pasangan kosong'}
+                                                </li>
+                                            ),
+                                        )}
+                                    </ol>
+                                </div>
+                            )}
                             {item.feedback && (
                                 <p className="text-sm break-words whitespace-pre-wrap">
                                     <span className="font-medium">
@@ -379,29 +399,16 @@ function BatchContent({
                                                         </option>
                                                         {Object.entries(
                                                             questionTypes,
-                                                        )
-                                                            .filter(
-                                                                ([type]) =>
-                                                                    type !==
-                                                                    'matching',
-                                                            )
-                                                            .map(
-                                                                ([
-                                                                    type,
-                                                                    name,
-                                                                ]) => (
-                                                                    <option
-                                                                        key={
-                                                                            type
-                                                                        }
-                                                                        value={
-                                                                            type
-                                                                        }
-                                                                    >
-                                                                        {name}
-                                                                    </option>
-                                                                ),
-                                                            )}
+                                                        ).map(
+                                                            ([type, name]) => (
+                                                                <option
+                                                                    key={type}
+                                                                    value={type}
+                                                                >
+                                                                    {name}
+                                                                </option>
+                                                            ),
+                                                        )}
                                                     </QuestionSelect>
                                                 )}
                                             </QuestionField>

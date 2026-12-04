@@ -3,6 +3,7 @@
 return [
     'provider' => env('AI_DEFAULT_PROVIDER', 'openai'),
     'model' => env('AI_DEFAULT_MODEL'),
+    'reference_pdftotext' => env('AI_REFERENCE_PDFTOTEXT', '/usr/bin/pdftotext'),
     'key' => env('AI_API_KEY'),
     'base_url' => env('AI_API_BASE_URL'),
     'daily_organization_jobs' => (int) env('AI_DAILY_ORGANIZATION_JOBS', 50),

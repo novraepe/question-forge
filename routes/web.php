@@ -67,9 +67,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
             Route::prefix('ai')->name('ai.')->group(function (): void {
                 Route::get('/', [AiJobController::class, 'index'])->name('index');
+                Route::post('/references/preview', [AiJobController::class, 'previewReference'])
+                    ->middleware('throttle:15,1')->name('references.preview');
                 Route::post('/jobs', [AiJobController::class, 'store'])->middleware('throttle:12,1')->name('store');
+                Route::post('/jobs/{aiJob}/duplicate', [AiJobController::class, 'duplicate'])->middleware('throttle:12,1')->name('duplicate');
                 Route::get('/jobs/{aiJob}', [AiJobController::class, 'show'])->name('show');
                 Route::get('/jobs/{aiJob}/download-rtf', [AiJobController::class, 'downloadRtf'])->name('download-rtf');
+                Route::get('/jobs/{aiJob}/download-template/{format}', [AiJobController::class, 'downloadTemplate'])
+                    ->whereIn('format', ['docx', 'rtf'])->name('download-template');
                 Route::post('/jobs/{aiJob}/cancel', [AiJobController::class, 'cancel'])->name('cancel');
                 Route::post('/jobs/{aiJob}/retry', [AiJobController::class, 'retry'])->name('retry');
                 Route::post('/jobs/{aiJob}/candidates/bulk-draft', [AiCandidateController::class, 'bulkDraft'])->name('candidates.bulk-draft');

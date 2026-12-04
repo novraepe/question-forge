@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Organizations;
 
+use App\Actions\Ai\AiGeneration;
 use App\Actions\MoodleExport\ManageMoodleExports;
 use App\Actions\MoodleExport\MoodleQuizSettings;
 use App\Actions\QuestionBank\DuplicateQuestion;
@@ -10,6 +11,7 @@ use App\Actions\QuestionBank\QuestionBankFilters;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Organizations\FilterQuestionsRequest;
 use App\Http\Requests\Organizations\QuestionBankActionRequest;
+use App\Models\AiTask;
 use App\Models\Organization;
 use App\Models\OrganizationRole;
 use App\Models\Question;
@@ -20,6 +22,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -35,11 +38,19 @@ class QuestionBankController extends Controller
         $reviewQueue = $request->routeIs('organizations.reviews.index');
         abort_if($reviewQueue && $role === OrganizationRole::Teacher, 403);
 
-        $filters = array_filter($request->validated(), fn ($value): bool => $value !== null);
+        $filters = array_filter(Arr::except($request->validated(), ['ai_job']), fn ($value): bool => $value !== null);
+        $aiJob = $reviewQueue ? null : $request->validated('ai_job');
         $visible = $organization->questions()->getQuery()->visibleTo($user, $role);
 
         if ($reviewQueue) {
             $visible->whereIn('status', [QuestionStatus::Submitted, QuestionStatus::InReview]);
+        }
+
+        if ($aiJob !== null) {
+            $job = $organization->aiJobs()->findOrFail(strtolower($aiJob));
+            Gate::authorize('view', $job);
+            abort_unless($job->task === AiTask::Generate, 404);
+            $visible->whereKey(array_values($job->accepted ?? []));
         }
 
         $query = $bankFilters->apply(clone $visible, $filters);
@@ -48,7 +59,7 @@ class QuestionBankController extends Controller
 
         return Inertia::render('organizations/questions/index', [
             'questions' => $query->with(['subject:id,name', 'category:id,name', 'author:id,name', 'tags:question_tags.id,name'])
-                ->paginate(15, [
+                ->paginate($aiJob === null ? 15 : AiGeneration::MaxQuestions, [
                     'id', 'name', 'created_by', 'subject_id', 'category_id', 'question_type',
                     'status', 'difficulty', 'bloom_level', 'default_mark', 'version', 'updated_at',
                 ])
@@ -63,6 +74,8 @@ class QuestionBankController extends Controller
                         || ($role === OrganizationRole::Teacher && $question->created_by === $user->id)),
                 ]),
             'filters' => (object) $filters,
+            'aiJob' => $aiJob,
+            'maxExportQuestions' => ManageMoodleExports::MaxQuestions,
             'subjects' => $organization->subjects()->orderBy('name')->get(['id', 'name']),
             'categories' => $organization->categories()->orderBy('name')->get(['id', 'name']),
             'tags' => $organization->tags()->orderBy('name')->get(['id', 'name']),

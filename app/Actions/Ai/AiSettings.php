@@ -18,6 +18,8 @@ class AiSettings
 
     public const array Providers = ['openai', 'anthropic', 'openai_compatible'];
 
+    public const string AssistantDestinationHelp = 'Gunakan URL HTTPS atau alamat HTTP loopback yang disetujui operator server.';
+
     /** @return array<string, mixed> */
     public function get(string $section, bool $serverOnly = false): array
     {
@@ -54,7 +56,9 @@ class AiSettings
         $endpoint = $this->endpoint($section, $input);
         if ($endpoint === null || ($this->usesCustomEndpoint($section, $input) && ! $this->isAllowed($endpoint))) {
             $field = $section === self::Assistant ? 'base_url' : 'url';
-            throw ValidationException::withMessages([$field => 'Gunakan URL HTTPS pada host dan port yang disetujui operator server.']);
+            throw ValidationException::withMessages([$field => $section === self::Assistant
+                ? self::AssistantDestinationHelp
+                : 'Gunakan URL HTTPS pada host dan port yang disetujui operator server.']);
         }
 
         DB::transaction(function () use ($section, $actor, $input, $key, $defaults, $endpoint): void {
@@ -117,7 +121,9 @@ class AiSettings
         return match ($configuration['provider'] ?? null) {
             'openai' => 'https://api.openai.com/v1/chat/completions',
             'anthropic' => 'https://api.anthropic.com/v1/messages',
-            'openai_compatible' => is_string($url) && $this->origin($url) !== null ? rtrim($url, '/').'/chat/completions' : null,
+            'openai_compatible' => is_string($url) && ($this->origin($url) !== null || $this->isApprovedLoopback($url))
+                ? rtrim($url, '/').'/chat/completions'
+                : null,
             default => null,
         };
     }
@@ -126,7 +132,7 @@ class AiSettings
     private function defaults(string $section): array
     {
         return $section === self::Assistant
-            ? Arr::except(config()->array('ai-assistant'), ['allowed_origins'])
+            ? Arr::except(config()->array('ai-assistant'), ['allowed_origins', 'reference_pdftotext'])
             : config()->array('document-import.ai');
     }
 
@@ -159,11 +165,19 @@ class AiSettings
     }
 
     /** @param array<string, mixed> $configuration */
-    private function hasKey(#[SensitiveParameter] array $configuration): bool
+    public function hasKey(#[SensitiveParameter] array $configuration): bool
     {
         $key = $configuration['key'] ?? null;
 
         return is_string($key) && trim($key) !== '' && preg_match('/[\r\n]/', $key) === 0;
+    }
+
+    /** @param array<string, mixed> $configuration */
+    public function allowsAssistantDestination(#[SensitiveParameter] array $configuration): bool
+    {
+        $endpoint = $this->endpoint(self::Assistant, $configuration);
+
+        return $endpoint !== null && (! $this->usesCustomEndpoint(self::Assistant, $configuration) || $this->isAllowed($endpoint));
     }
 
     /** @param array<string, mixed> $configuration */
@@ -174,6 +188,9 @@ class AiSettings
 
     private function isAllowed(string $url): bool
     {
+        if ($this->isApprovedLoopback($url)) {
+            return true;
+        }
         $origins = [
             ...config()->array('ai-assistant.allowed_origins'),
             config('ai-assistant.base_url'),
@@ -183,18 +200,35 @@ class AiSettings
         return in_array($this->origin($url), array_filter(array_map($this->origin(...), $origins)), true);
     }
 
-    private function origin(mixed $url): ?string
+    private function isApprovedLoopback(string $url): bool
+    {
+        $origin = $this->origin($url, allowLoopbackHttp: true);
+        if ($origin === null || ! str_starts_with($origin, 'http://')) {
+            return false;
+        }
+
+        return array_any(config()->array('ai-assistant.allowed_origins'),
+            fn (mixed $allowed): bool => $this->origin($allowed, allowLoopbackHttp: true) === $origin);
+    }
+
+    private function origin(mixed $url, bool $allowLoopbackHttp = false): ?string
     {
         if (! is_string($url) || filter_var($url, FILTER_VALIDATE_URL) === false) {
             return null;
         }
 
         $parts = parse_url($url);
-        if ($parts === false || ($parts['scheme'] ?? null) !== 'https' || ! isset($parts['host'])
+        if ($parts === false || ! isset($parts['scheme'], $parts['host'])
             || array_intersect(['user', 'pass', 'query', 'fragment'], array_keys($parts)) !== []) {
             return null;
         }
 
-        return strtolower($parts['host']).':'.($parts['port'] ?? 443);
+        $scheme = $parts['scheme'];
+        $host = strtolower($parts['host']);
+        if ($scheme === 'http' && $allowLoopbackHttp && in_array($host, ['127.0.0.1', '[::1]'], true)) {
+            return 'http://'.$host.':'.($parts['port'] ?? 80);
+        }
+
+        return $scheme === 'https' ? 'https://'.$host.':'.($parts['port'] ?? 443) : null;
     }
 }

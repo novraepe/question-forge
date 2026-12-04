@@ -2,8 +2,9 @@
 
 namespace App\Console\Commands;
 
-use App\Actions\Ai\AiOutput;
-use App\Actions\Ai\Providers\AiProviders;
+use App\Actions\Ai\AiConnectionCatalog;
+use App\Actions\Ai\AiSettings;
+use App\Actions\Ai\Providers\AiProviderDiagnostics;
 use App\Actions\Ai\Providers\ProviderFailure;
 use Illuminate\Console\Command;
 
@@ -13,30 +14,21 @@ class CheckAiProvider extends Command
 
     protected $description = 'Check the AI provider configuration and optionally make a live structured request';
 
-    public function handle(AiProviders $providers, AiOutput $output): int
+    public function handle(AiSettings $settings, AiConnectionCatalog $catalog, AiProviderDiagnostics $diagnostics): int
     {
-        $configured = $providers->configured();
-
-        if ($configured === null) {
+        $selected = $catalog->select(null, $settings->get(AiSettings::Assistant));
+        if ($selected === null) {
             $this->error('Konfigurasi provider AI belum lengkap atau tidak valid.');
 
             return self::FAILURE;
         }
 
-        $this->info("Provider {$configured['provider']} · Model {$configured['model']}");
+        $choice = $selected['choice'];
+        $this->info("Provider {$choice['provider']} · Model {$choice['model']}");
 
         if ($this->option('live')) {
             try {
-                $schema = ['type' => 'object', 'properties' => ['ok' => ['type' => 'boolean']], 'required' => ['ok'], 'additionalProperties' => false];
-                $probe = $providers->resolve($configured['provider'], $configured['model'])->complete(
-                    'questionforge_health_v1', 'Return true in the ok field.', '{}', $schema, 256,
-                );
-
-                if ($output->decode($probe->text, $schema)['ok'] !== true) {
-                    $this->error('Provider mengembalikan hasil uji yang tidak valid.');
-
-                    return self::FAILURE;
-                }
+                $diagnostics->probe($selected['configuration'], $choice['model']);
             } catch (ProviderFailure $error) {
                 $this->error($error->getMessage());
 

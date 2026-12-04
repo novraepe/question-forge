@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property AiTask $task
  * @property array<string, mixed>|null $input_payload
  * @property array{candidates: array<int, array{draft: array<string, mixed>, warnings: list<string>, errors: array<string, string>}>, report?: array<string, mixed>, rationale?: string|null, warnings?: list<string>}|null $output_payload
- * @property list<array{row: int, offset: int, count: int, status: string, round: int, error?: string}>|null $generation_parts
+ * @property list<array{row: int, offset: int, count: int, status: string, round: int, retried_failure?: bool, validation_retried?: bool, error?: string}>|null $generation_parts
  * @property array<int, string>|null $accepted
  */
 #[Fillable([
@@ -27,6 +27,42 @@ class AiJob extends Model
 {
     /** @use HasFactory<AiJobFactory> */
     use HasFactory, HasUlids;
+
+    public function generationCount(): int
+    {
+        $input = $this->input_payload;
+        if (isset($input['composition'])) {
+            return (int) array_sum(array_column($input['composition'], 'count'));
+        }
+
+        return (int) ($input['context']['count'] ?? array_sum(array_column($this->generation_parts ?? [], 'count')));
+    }
+
+    public function validGenerationCount(): int
+    {
+        return count(array_filter($this->output_payload['candidates'] ?? [], fn (array $candidate): bool => $candidate['errors'] === []));
+    }
+
+    public function generationReady(): bool
+    {
+        if ($this->task !== AiTask::Generate || $this->status !== 'completed') {
+            return false;
+        }
+
+        $total = $this->generationCount();
+        $candidates = $this->output_payload['candidates'] ?? [];
+        if ($total < 1 || count($candidates) !== $total) {
+            return false;
+        }
+
+        for ($index = 0; $index < $total; $index++) {
+            if (($candidates[$index]['errors'] ?? null) !== []) {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /** @return array<string, string> */
     protected function casts(): array

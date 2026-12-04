@@ -8,9 +8,18 @@ import {
 } from '@/components/organizations/organization-page';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { cancel, downloadRtf, index, retry } from '@/routes/organizations/ai';
+import {
+    cancel,
+    downloadRtf,
+    downloadTemplate,
+    index,
+    retry,
+} from '@/routes/organizations/ai';
 import { bulkDraft, edit } from '@/routes/organizations/ai/candidates';
-import { show as showQuestion } from '@/routes/organizations/questions';
+import {
+    index as questionBank,
+    show as showQuestion,
+} from '@/routes/organizations/questions';
 import { aiProviders, aiStatuses, aiTasks } from '@/types/ai-assistant';
 import type { AiStatus, AiTask } from '@/types/ai-assistant';
 import { aiCognitiveLevels, aiDifficulties } from '@/types/ai-assistant';
@@ -21,11 +30,13 @@ import type { QuestionType } from '@/types/question';
 type Candidate = {
     index: number;
     name: string;
+    topic?: string | null;
     question_type: QuestionType;
     difficulty: string | null;
     bloom_level: string | null;
     default_mark: string | null;
     prompt: string;
+    answer_summary: [options: string[], key: string];
     warnings: string[];
     errors: string[];
     question_id: string | null;
@@ -56,6 +67,7 @@ type Job = {
     task: AiTask;
     status: AiStatus;
     provider: string;
+    connection_name?: string | null;
     model: string;
     source: { id: string; name: string; version: number } | null;
     source_version: number | null;
@@ -63,7 +75,15 @@ type Job = {
     output_tokens: number | null;
     latency_ms: number | null;
     error_message: string | null;
+    can_retry: boolean;
+    can_repair: boolean;
+    package_ready: boolean;
+    mark_total: number | null;
+    valid_count: number;
+    requested_count: number;
+    failed_slots: { first: number; last: number; message: string | null }[];
     candidates: Candidate[];
+    template_export: { included: number; skipped: number } | null;
     rationale: string | null;
     warnings: string[];
     report: Report | null;
@@ -74,7 +94,6 @@ type Job = {
             failed: number;
             errors: string[];
         })[];
-        can_retry: boolean;
     } | null;
 };
 
@@ -103,13 +122,16 @@ function AiJobDetails({ job }: { job: Job }) {
     const bulkForm = useForm({ candidate_indices: [] as number[] });
     const [bulkResult, setBulkResult] = useState<BulkDraftResult | null>(null);
     const eligible =
-        job.task === 'generate'
+        job.task === 'generate' && job.package_ready
             ? job.candidates
                   .filter(
                       (item) => !item.question_id && item.errors.length === 0,
                   )
                   .map((item) => item.index)
             : [];
+    const savedCount = job.candidates.filter(
+        (candidate) => candidate.question_id,
+    ).length;
     const selected = bulkForm.data.candidate_indices.filter((index) =>
         eligible.includes(index),
     );
@@ -160,15 +182,27 @@ function AiJobDetails({ job }: { job: Job }) {
                             <ArrowLeft aria-hidden /> Asisten AI
                         </Link>
                     </Button>
-                    {job.task === 'generate' &&
-                        job.status !== 'expired' &&
-                        job.candidates.length > 0 && (
-                            <Button asChild>
-                                <a href={downloadRtf(args).url}>
-                                    <Download aria-hidden /> Unduh RTF
+                    {job.package_ready && (
+                        <Button variant="outline" asChild>
+                            <a href={downloadRtf(args).url}>
+                                <Download aria-hidden /> Naskah soal RTF
+                            </a>
+                        </Button>
+                    )}
+                    {job.template_export &&
+                        job.template_export.included > 0 &&
+                        (['docx', 'rtf'] as const).map((format) => (
+                            <Button key={format} variant="outline" asChild>
+                                <a
+                                    href={
+                                        downloadTemplate([...args, format]).url
+                                    }
+                                >
+                                    <Download aria-hidden /> Template{' '}
+                                    {format.toUpperCase()}
                                 </a>
                             </Button>
-                        )}
+                        ))}
                 </div>
             }
         >
@@ -180,8 +214,16 @@ function AiJobDetails({ job }: { job: Job }) {
                             className="size-4 animate-spin"
                         />
                     )}
-                    <Badge variant="outline">{aiStatuses[job.status]}</Badge>
+                    <Badge variant="outline">
+                        {job.task === 'generate' &&
+                        (job.status === 'completed' ||
+                            job.status === 'completed_with_warnings') &&
+                        !job.package_ready
+                            ? 'Perlu perbaikan'
+                            : aiStatuses[job.status]}
+                    </Badge>
                     <span className="text-muted-foreground">
+                        {job.connection_name && job.connection_name + ' · '}
                         {aiProviders[job.provider]} · {job.model}
                     </span>
                 </div>
@@ -222,46 +264,86 @@ function AiJobDetails({ job }: { job: Job }) {
                     role="alert"
                     message={job.error_message ?? undefined}
                 />
+                {job.task === 'generate' && job.requested_count > 0 && (
+                    <div className="space-y-1 text-sm">
+                        <p className="font-medium" aria-live="polite">
+                            {job.valid_count} / {job.requested_count} soal valid
+                        </p>
+                        {job.mark_total !== null && (
+                            <p className="text-muted-foreground">
+                                {job.package_ready
+                                    ? 'Total bobot hasil AI'
+                                    : 'Target bobot'}{' '}
+                                {marks.format(job.mark_total)} poin
+                            </p>
+                        )}
+                        {!job.package_ready && (
+                            <p className="text-muted-foreground">
+                                Penyimpanan draf dan unduhan tersedia setelah
+                                semua soal valid.
+                            </p>
+                        )}
+                        <Notes
+                            items={job.failed_slots.map(
+                                ({ first, last, message }) =>
+                                    `Soal ${first === last ? first : `${first}–${last}`}. ${message ?? 'Belum valid.'}`,
+                            )}
+                        />
+                    </div>
+                )}
                 {job.progress && (
                     <div className="space-y-2 text-sm">
-                        <p className="font-medium" aria-live="polite">
-                            {job.candidates.length} / {job.progress.total} soal
-                            tersedia
-                        </p>
                         <ul className="space-y-2 text-muted-foreground">
                             {job.progress.rows.map((row) => (
                                 <li
-                                    key={`${row.question_type}:${row.difficulty}:${row.cognitive_level}:${row.option_count ?? 'auto'}`}
+                                    key={`${row.topic_id ?? ''}:${row.question_type}:${row.difficulty}:${row.cognitive_level}:${row.option_count ?? 'auto'}`}
                                 >
+                                    {row.topic && (
+                                        <>
+                                            <span className="font-medium text-foreground">
+                                                {row.topic}
+                                            </span>
+                                            {' · '}
+                                        </>
+                                    )}
                                     {questionTypes[row.question_type]} ·{' '}
                                     {aiDifficulties[row.difficulty]} ·{' '}
                                     {aiCognitiveLevels[row.cognitive_level]}
                                     {row.option_count &&
                                         ` · ${row.option_count} opsi`}
                                     {' · '}
-                                    {row.completed}/{row.count} tersedia
+                                    {row.completed}/{row.count} valid
                                     {row.failed > 0 && ` · ${row.failed} gagal`}
-                                    <Notes items={row.errors} />
                                 </li>
                             ))}
                         </ul>
-                        {job.progress.can_retry && (
-                            <Form action={retry(args)} className="space-y-2">
-                                {({ errors, processing }) => (
-                                    <>
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            disabled={processing}
-                                        >
-                                            Coba ulang bagian yang gagal
-                                        </Button>
-                                        <InputError message={errors.ai} />
-                                    </>
-                                )}
-                            </Form>
-                        )}
                     </div>
+                )}
+                {job.can_retry && (
+                    <Form action={retry(args)} className="space-y-2">
+                        {({ errors, processing }) => (
+                            <>
+                                {job.status === 'cancelled' && (
+                                    <p className="text-sm text-muted-foreground">
+                                        Pengaturan sebelumnya akan dipakai. Soal
+                                        yang sudah dihasilkan tetap tersedia.
+                                    </p>
+                                )}
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={processing}
+                                >
+                                    {job.can_repair
+                                        ? 'Perbaiki hasil'
+                                        : job.status === 'cancelled'
+                                          ? 'Lanjutkan pembuatan soal'
+                                          : 'Coba ulang bagian yang gagal'}
+                                </Button>
+                                <InputError role="alert" message={errors.ai} />
+                            </>
+                        )}
+                    </Form>
                 )}
                 {pending && (
                     <Form action={cancel(args)}>
@@ -291,7 +373,29 @@ function AiJobDetails({ job }: { job: Job }) {
                 bulkResult ||
                 bulkForm.hasErrors) && (
                 <section className="space-y-3">
-                    <h2 className="font-semibold">Kandidat soal</h2>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="font-semibold">Kandidat soal</h2>
+                        {job.task === 'generate' && savedCount > 0 && (
+                            <Button asChild>
+                                <Link
+                                    href={questionBank(organization.id, {
+                                        query: { ai_job: job.id },
+                                    })}
+                                >
+                                    Buka {savedCount} soal ini di Bank soal
+                                </Link>
+                            </Button>
+                        )}
+                    </div>
+                    {job.template_export && (
+                        <p className="text-sm text-muted-foreground">
+                            {job.template_export.included > 0
+                                ? `${job.template_export.included} soal dari hasil AI siap diunduh untuk impor ulang.`
+                                : 'Belum ada soal yang siap diunduh sebagai template.'}
+                            {job.template_export.skipped > 0 &&
+                                ` ${job.template_export.skipped} kandidat perlu dikoreksi dan tidak disertakan.`}
+                        </p>
+                    )}
                     {eligible.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2">
                             <Button
@@ -308,7 +412,7 @@ function AiJobDetails({ job }: { job: Job }) {
                             >
                                 {allSelected
                                     ? 'Kosongkan pilihan'
-                                    : 'Pilih semua yang valid'}
+                                    : 'Pilih semua yang lolos validasi format'}
                             </Button>
                             <Button
                                 type="button"
@@ -392,10 +496,18 @@ function AiJobDetails({ job }: { job: Job }) {
                                     )}
                                     <div>
                                         <h3 className="font-semibold break-words">
+                                            {job.task === 'generate' &&
+                                                `${candidate.index + 1}. `}
                                             {candidate.name ||
                                                 'Nama soal belum diisi'}
                                         </h3>
                                         <p className="text-sm text-muted-foreground">
+                                            {candidate.topic && (
+                                                <>
+                                                    {candidate.topic}
+                                                    {' · '}
+                                                </>
+                                            )}
                                             {
                                                 questionTypes[
                                                     candidate.question_type
@@ -424,33 +536,82 @@ function AiJobDetails({ job }: { job: Job }) {
                                 <p className="text-sm break-words whitespace-pre-wrap">
                                     {candidate.prompt}
                                 </p>
+                                <details className="text-sm">
+                                    <summary className="w-fit cursor-pointer rounded-sm py-1 font-medium focus-visible:ring-2 focus-visible:ring-ring">
+                                        {candidate.question_type ===
+                                            'true_false' ||
+                                        candidate.question_type.startsWith(
+                                            'multiple_choice',
+                                        )
+                                            ? 'Lihat opsi dan kunci'
+                                            : candidate.question_type ===
+                                                'essay'
+                                              ? 'Lihat cara penilaian'
+                                              : 'Lihat kunci jawaban'}
+                                    </summary>
+                                    <div className="mt-1 space-y-2 border-t pt-3 break-words">
+                                        {candidate.question_id && (
+                                            <p className="text-muted-foreground">
+                                                Jawaban dari hasil AI. Buka draf
+                                                untuk melihat versi yang
+                                                disimpan.
+                                            </p>
+                                        )}
+                                        {candidate.answer_summary[0].length >
+                                            0 && (
+                                            <ul className="space-y-1 whitespace-pre-wrap">
+                                                {candidate.answer_summary[0].map(
+                                                    (option, index) => (
+                                                        <li key={index}>
+                                                            {option}
+                                                        </li>
+                                                    ),
+                                                )}
+                                            </ul>
+                                        )}
+                                        <p>
+                                            <span className="font-semibold">
+                                                {candidate.question_type ===
+                                                'essay'
+                                                    ? 'Cara penilaian'
+                                                    : 'Kunci jawaban'}
+                                            </span>
+                                            {' · '}
+                                            {candidate.answer_summary[1]}
+                                        </p>
+                                    </div>
+                                </details>
                                 <Notes
                                     items={[
                                         ...candidate.warnings,
                                         ...candidate.errors,
                                     ]}
                                 />
-                                <Button variant="outline" size="sm" asChild>
-                                    {candidate.question_id ? (
-                                        <Link
-                                            href={showQuestion([
-                                                organization.id,
-                                                candidate.question_id,
-                                            ])}
-                                        >
-                                            Buka draf
-                                        </Link>
-                                    ) : (
-                                        <Link
-                                            href={edit([
-                                                ...args,
-                                                candidate.index,
-                                            ])}
-                                        >
-                                            Tinjau dan edit
-                                        </Link>
-                                    )}
-                                </Button>
+                                {(candidate.question_id ||
+                                    job.task !== 'generate' ||
+                                    job.package_ready) && (
+                                    <Button variant="outline" size="sm" asChild>
+                                        {candidate.question_id ? (
+                                            <Link
+                                                href={showQuestion([
+                                                    organization.id,
+                                                    candidate.question_id,
+                                                ])}
+                                            >
+                                                Buka draf
+                                            </Link>
+                                        ) : (
+                                            <Link
+                                                href={edit([
+                                                    ...args,
+                                                    candidate.index,
+                                                ])}
+                                            >
+                                                Tinjau dan edit
+                                            </Link>
+                                        )}
+                                    </Button>
+                                )}
                             </li>
                         ))}
                     </ol>

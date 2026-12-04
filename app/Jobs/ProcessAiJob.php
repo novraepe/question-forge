@@ -61,7 +61,7 @@ class ProcessAiJob implements ShouldQueue
 
     private function markFailed(string $reason, string $message): void
     {
-        AiJob::query()->whereKey($this->aiJobId)->whereIn('status', ['queued', 'processing'])->update([
+        AiJob::query()->whereKey($this->aiJobId)->whereNull('generation_parts')->whereIn('status', ['queued', 'processing'])->update([
             'status' => 'failed', 'error_code' => $reason, 'error_message' => $message, 'finished_at' => now(),
         ]);
         Log::warning('ai_assistant.failure', ['job_id' => $this->aiJobId, 'reason' => $reason]);

@@ -1,8 +1,14 @@
 import { Form, Head } from '@inertiajs/react';
-import { useState } from 'react';
+import type { FormComponentRef } from '@inertiajs/core';
+import { useRef, useState } from 'react';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
+import {
+    AiConnectionChecks,
+    AiConnections,
+} from '@/components/settings-ai-connections';
+import type { AiCatalog } from '@/components/settings-ai-connections';
 import { QuestionSelect } from '@/components/questions/question-fields';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -46,6 +52,15 @@ function SettingsSection(section: Section) {
             ? (section.settings.provider ?? 'openai')
             : '',
     );
+    const legacyForm = useRef<FormComponentRef>(null);
+    const [legacyModel, setLegacyModel] = useState(settings.model ?? '');
+    const [revision, setRevision] = useState(0);
+    const [checking, setChecking] = useState(false);
+    const resetCheck = () => setRevision((current) => current + 1);
+    function changeDestination() {
+        legacyForm.current?.reset('api_key');
+        resetCheck();
+    }
     const fields: Field[] = [
         { name: 'model', label: 'Model', value: settings.model },
     ];
@@ -54,7 +69,7 @@ function SettingsSection(section: Section) {
         if (provider === 'openai_compatible') {
             fields.push({
                 name: 'base_url',
-                label: 'URL dasar HTTPS',
+                label: 'URL dasar',
                 type: 'url',
                 value: section.settings.base_url,
             });
@@ -99,7 +114,9 @@ function SettingsSection(section: Section) {
         <section className="space-y-4 rounded-xl border p-4 sm:p-5">
             <div>
                 <h2 className="font-semibold">
-                    {name === 'assistant' ? 'Asisten AI' : 'AI Impor Dokumen'}
+                    {name === 'assistant'
+                        ? 'Koneksi bawaan dan kuota Asisten AI'
+                        : 'AI Impor Dokumen'}
                 </h2>
                 <p className="text-sm text-muted-foreground">
                     {settings.overridden
@@ -113,6 +130,10 @@ function SettingsSection(section: Section) {
                 resetOnSuccess={['api_key']}
                 resetOnError={['api_key']}
                 options={{ preserveScroll: true }}
+                ref={legacyForm}
+                onBefore={() => !checking}
+                onSuccess={resetCheck}
+                onError={resetCheck}
                 className="space-y-4"
             >
                 {({ errors, processing }) => (
@@ -126,9 +147,11 @@ function SettingsSection(section: Section) {
                                     id="assistant-provider"
                                     name="provider"
                                     value={provider}
-                                    onChange={(event) =>
-                                        setProvider(event.target.value)
-                                    }
+                                    onChange={(event) => {
+                                        setProvider(event.target.value);
+                                        changeDestination();
+                                    }}
+                                    disabled={checking}
                                     required
                                 >
                                     {Object.entries(aiProviders).map(
@@ -151,7 +174,23 @@ function SettingsSection(section: Section) {
                                     id={name + '-' + field.name}
                                     name={field.name}
                                     type={field.type ?? 'text'}
-                                    defaultValue={field.value ?? ''}
+                                    {...(name === 'assistant' &&
+                                    field.name === 'model'
+                                        ? {
+                                              value: legacyModel,
+                                              onChange: (event) =>
+                                                  setLegacyModel(
+                                                      event.target.value,
+                                                  ),
+                                          }
+                                        : {
+                                              defaultValue: field.value ?? '',
+                                              onChange:
+                                                  field.name === 'base_url'
+                                                      ? changeDestination
+                                                      : undefined,
+                                          })}
+                                    disabled={checking}
                                     min={field.min}
                                     max={field.max}
                                     maxLength={
@@ -175,6 +214,8 @@ function SettingsSection(section: Section) {
                                 name="api_key"
                                 autoComplete="new-password"
                                 maxLength={4096}
+                                disabled={checking}
+                                onChange={resetCheck}
                                 aria-describedby={name + '-key-status'}
                             />
                             <p
@@ -187,7 +228,30 @@ function SettingsSection(section: Section) {
                             </p>
                             <InputError message={errors.api_key} />
                         </div>
-                        <Button disabled={processing}>
+                        {name === 'assistant' && (
+                            <AiConnectionChecks
+                                key={revision}
+                                model={legacyModel.trim()}
+                                onPick={setLegacyModel}
+                                onBusy={setChecking}
+                                getDraft={() => {
+                                    const data =
+                                        legacyForm.current?.getFormData();
+                                    const url = data?.get('base_url');
+                                    const key = data?.get('api_key');
+                                    return {
+                                        connection_id: 'legacy',
+                                        provider,
+                                        base_url:
+                                            typeof url === 'string' ? url : '',
+                                        api_key:
+                                            typeof key === 'string' ? key : '',
+                                        model: legacyModel.trim(),
+                                    };
+                                }}
+                            />
+                        )}
+                        <Button disabled={processing || checking}>
                             {processing ? 'Menyimpan…' : 'Simpan'}
                         </Button>
                     </>
@@ -209,9 +273,11 @@ function SettingsSection(section: Section) {
 export default function Ai({
     assistant,
     documentImport,
+    catalog,
 }: {
     assistant: Assistant;
     documentImport: DocumentImport;
+    catalog: AiCatalog;
 }) {
     return (
         <>
@@ -221,6 +287,10 @@ export default function Ai({
                     variant="small"
                     title="Pengaturan AI"
                     description="Konfigurasi ini berlaku untuk seluruh organisasi."
+                />
+                <AiConnections
+                    key={JSON.stringify(catalog)}
+                    catalog={catalog}
                 />
                 <SettingsSection
                     key={'assistant-' + JSON.stringify(assistant)}

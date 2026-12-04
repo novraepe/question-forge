@@ -12,8 +12,24 @@ class ProviderRequest
     /** @param array<string, mixed> $body */
     public static function post(PendingRequest $request, string $url, array $body, int $timeout = 35): Response
     {
+        return self::send($request, $url, 'POST', ['json' => $body], $timeout);
+    }
+
+    /** @param array<string, mixed> $query */
+    public static function get(PendingRequest $request, string $url, array $query, int $timeout): Response
+    {
+        return self::send($request, $url, 'GET', ['query' => $query], $timeout);
+    }
+
+    /** @param array<string, mixed> $options */
+    private static function send(PendingRequest $request, string $url, string $method, array $options, int $timeout): Response
+    {
+        if (parse_url($url, PHP_URL_SCHEME) === 'http') {
+            $request->withOptions(['proxy' => '']);
+        }
+
         try {
-            $response = $request->acceptJson()->withoutRedirecting()->connectTimeout(4)->timeout($timeout)->post($url, $body);
+            $response = $request->acceptJson()->withoutRedirecting()->connectTimeout(4)->timeout($timeout)->send($method, $url, $options);
         } catch (ConnectionException) {
             throw new ProviderFailure('connection', 'Koneksi ke provider AI gagal atau melebihi batas waktu.', retryable: true);
         } catch (RequestException $error) {

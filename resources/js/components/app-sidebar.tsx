@@ -41,58 +41,74 @@ import type { NavItem } from '@/types';
 
 export function AppSidebar() {
     const { organizationContext } = usePage().props;
-    const mainNavItems: NavItem[] = [
+    const workspaceItems: NavItem[] = [
         { title: 'Organisasi', href: dashboard(), icon: Building2 },
     ];
+    const groups = [{ label: 'Ruang kerja', items: workspaceItems }];
 
     if (organizationContext) {
         const { id, canManage, canReview, canAuthor } = organizationContext;
 
-        mainNavItems.push(
-            { title: 'Ringkasan', href: show(id), icon: LayoutGrid },
+        workspaceItems.push({
+            title: 'Ringkasan',
+            href: show(id),
+            icon: LayoutGrid,
+        });
+
+        const academicItems: NavItem[] = [
             {
                 title: 'Tahun akademik',
                 href: academicYears(id),
                 icon: CalendarDays,
             },
             { title: 'Mata pelajaran', href: subjects(id), icon: BookOpen },
+        ];
+        const questionItems: NavItem[] = [
+            { title: 'Bank soal', href: bank(id), icon: FileQuestion },
             { title: 'Kategori soal', href: categories(id), icon: FolderTree },
-        );
+        ];
+        const reviewAndExportItems: NavItem[] = [];
+        const administrationItems: NavItem[] = [];
 
-        mainNavItems.push({
-            title: 'Bank soal',
-            href: bank(id),
-            icon: FileQuestion,
-        });
-
-        if (canAuthor) {
-            mainNavItems.push(
-                { title: 'Impor dokumen', href: imports(id), icon: FileUp },
-                { title: 'Asisten AI', href: aiAssistant(id), icon: Sparkles },
-                { title: 'Ekspor Moodle', href: exports(id), icon: FileDown },
-            );
+        if (canManage) {
+            questionItems.push({
+                title: 'Tag soal',
+                href: tags(id),
+                icon: Tags,
+            });
+            administrationItems.push({
+                title: 'Anggota',
+                href: memberships(id),
+                icon: Users,
+            });
         }
 
         if (canReview) {
-            mainNavItems.push({
+            reviewAndExportItems.push({
                 title: 'Antrean review',
                 href: reviews(id),
                 icon: ClipboardCheck,
             });
         }
 
-        if (canManage) {
-            mainNavItems.push({
-                title: 'Tag soal',
-                href: tags(id),
-                icon: Tags,
-            });
-            mainNavItems.push({
-                title: 'Anggota',
-                href: memberships(id),
-                icon: Users,
+        if (canAuthor) {
+            questionItems.push(
+                { title: 'Asisten AI', href: aiAssistant(id), icon: Sparkles },
+                { title: 'Impor dokumen', href: imports(id), icon: FileUp },
+            );
+            reviewAndExportItems.push({
+                title: 'Ekspor Moodle',
+                href: exports(id),
+                icon: FileDown,
             });
         }
+
+        groups.push(
+            { label: 'Akademik', items: academicItems },
+            { label: 'Penyusunan soal', items: questionItems },
+            { label: 'Review dan ekspor', items: reviewAndExportItems },
+            { label: 'Administrasi', items: administrationItems },
+        );
     }
 
     return (
@@ -109,8 +125,12 @@ export function AppSidebar() {
                 </SidebarMenu>
             </SidebarHeader>
 
-            <SidebarContent>
-                <NavMain items={mainNavItems} />
+            <SidebarContent role="navigation" aria-label="Navigasi utama">
+                {groups
+                    .filter(({ items }) => items.length > 0)
+                    .map(({ label, items }) => (
+                        <NavMain key={label} label={label} items={items} />
+                    ))}
             </SidebarContent>
 
             <SidebarFooter>

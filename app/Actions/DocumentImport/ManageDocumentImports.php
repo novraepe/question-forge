@@ -57,7 +57,7 @@ class ManageDocumentImports
                     'uploaded_by' => $actor->id, 'disk' => $diskName, 'file_path' => $path, 'original_filename' => $name,
                     'file_type' => $format, 'status' => 'queued', 'generation' => 1,
                     'ai_allowed' => $aiAllowed, 'ai_destination' => $aiDestination,
-                    'parser_version' => ParseDocument::Version, 'template_version' => '1',
+                    'parser_version' => ParseDocument::Version, 'template_version' => ParseDocument::TemplateVersion,
                 ]);
 
                 if ($atomicQueue) {

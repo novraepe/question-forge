@@ -18,7 +18,7 @@ class AiOutput
     /** @param array{question_type: string, difficulty: string, cognitive_level: string, count: int}|null $composition
      * @return array<string, mixed>
      */
-    public function schema(AiTask $task, ?array $composition = null): array
+    public function schema(AiTask $task, ?array $composition = null, bool $referenceRequired = false): array
     {
         $text = ['type' => 'string'];
         $optionalText = ['type' => ['string', 'null']];
@@ -47,6 +47,7 @@ class AiOutput
                 ...(($composition['question_type'] ?? null) === 'matching' ? [
                     'matching_pairs' => $this->items($this->object(['left' => $text, 'right' => $text])),
                 ] : []),
+                ...($referenceRequired ? ['reference_status' => [...$text, 'enum' => ['supported', 'insufficient']]] : []),
                 'warnings' => $warnings,
             ]))],
             AiTask::Distractors => [
@@ -101,8 +102,38 @@ class AiOutput
         return $decoded;
     }
 
+    /** @param array<string, mixed> $schema
+     * @return list<array{item: array<string, mixed>|null, error: string|null}>
+     */
+    public function generationItems(string $json, array $schema, int $count): array
+    {
+        try {
+            $value = json_decode($json, false, 32, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            throw new ProviderFailure('invalid_schema', 'Struktur hasil AI tidak sesuai permintaan.');
+        }
+
+        if (! $value instanceof stdClass || array_keys(get_object_vars($value)) !== ['questions']
+            || ! is_array($value->questions) || ! array_is_list($value->questions)) {
+            throw new ProviderFailure('invalid_schema', 'Struktur hasil AI tidak sesuai permintaan.');
+        }
+        if (count($value->questions) !== $count) {
+            throw new ProviderFailure('invalid_count', 'Jumlah soal dari provider berbeda dari permintaan.');
+        }
+
+        $itemSchema = $schema['properties']['questions']['items'];
+
+        return array_map(function (mixed $item) use ($itemSchema): array {
+            try {
+                return ['item' => $this->checked($item, $itemSchema, 'soal'), 'error' => null];
+            } catch (ProviderFailure $error) {
+                return ['item' => null, 'error' => $error->getMessage()];
+            }
+        }, $value->questions);
+    }
+
     /** @param array<string, mixed> $schema */
-    private function checked(mixed $value, array $schema): mixed
+    private function checked(mixed $value, array $schema, ?string $path = null): mixed
     {
         $types = (array) $schema['type'];
         $type = match (true) {
@@ -120,26 +151,36 @@ class AiOutput
             || (isset($schema['enum']) && ! in_array($value, $schema['enum'], true))
             || ($type === 'string' && mb_strlen($value) > 6000)
             || ($type === 'array' && count($value) > 20)) {
-            throw new ProviderFailure('invalid_schema', 'Struktur hasil AI tidak sesuai permintaan.');
+            throw new ProviderFailure('invalid_schema', $path === null
+                ? 'Struktur hasil AI tidak sesuai permintaan.'
+                : "Kolom {$path} memiliki tipe, nilai, atau panjang yang tidak sesuai.");
         }
 
         if ($type === 'object') {
             $object = get_object_vars($value);
             $properties = $schema['properties'];
 
-            if (array_diff_key($properties, $object) !== [] || array_diff_key($object, $properties) !== []) {
-                throw new ProviderFailure('invalid_schema', 'Struktur hasil AI tidak sesuai permintaan.');
+            $missing = array_key_first(array_diff_key($properties, $object));
+            if ($missing !== null) {
+                throw new ProviderFailure('invalid_schema', $path === null
+                    ? 'Struktur hasil AI tidak sesuai permintaan.'
+                    : "Kolom {$path}.{$missing} wajib ada.");
+            }
+            if (array_diff_key($object, $properties) !== []) {
+                throw new ProviderFailure('invalid_schema', $path === null
+                    ? 'Struktur hasil AI tidak sesuai permintaan.'
+                    : "Objek {$path} memiliki kolom tambahan di luar skema.");
             }
 
             foreach ($properties as $key => $property) {
-                $object[$key] = $this->checked($object[$key], $property);
+                $object[$key] = $this->checked($object[$key], $property, $path === null ? null : "{$path}.{$key}");
             }
 
             return $object;
         }
 
         if ($type === 'array') {
-            return array_map(fn (mixed $item): mixed => $this->checked($item, $schema['items']), $value);
+            return array_map(fn (mixed $item): mixed => $this->checked($item, $schema['items'], $path === null ? null : $path.'[]'), $value);
         }
 
         return $value;

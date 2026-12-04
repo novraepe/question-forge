@@ -1,10 +1,10 @@
 <?php
 
+use App\Actions\Ai\AiGeneration;
 use App\Actions\Ai\AiSettings;
 use App\Actions\Ai\ManageAiJobs;
-use App\Actions\Ai\RunAiJob;
 use App\Actions\DocumentImport\RunDocumentImport;
-use App\Jobs\ProcessAiJob;
+use App\Jobs\ProcessAiGenerationPart;
 use App\Models\AiJob;
 use App\Models\OrganizationUser;
 use App\Models\Subject;
@@ -144,7 +144,7 @@ test('the assistant queue rejects endpoint changes and uses rotated credentials 
     ])->assertRedirect();
     $this->actingAs($admin)->patch($update, $configuration)->assertRedirect();
     $oldJob = $organization->aiJobs()->sole();
-    (new ProcessAiJob($oldJob->id))->handle(app(RunAiJob::class));
+    (new ProcessAiGenerationPart($oldJob->id, 0, 0))->handle(app(AiGeneration::class));
     expect($oldJob->refresh()->error_code)->toBe('configuration_changed');
     Http::assertNothingSent();
 
@@ -154,7 +154,7 @@ test('the assistant queue rejects endpoint changes and uses rotated credentials 
     $this->actingAs($admin)->patch($update, [...$configuration, 'api_key' => 'test-rotated-key'])->assertRedirect();
     Http::fake([$base.'/chat/completions' => Http::response([], 401)]);
     $newJob = $organization->aiJobs()->whereKeyNot($oldJob->id)->sole();
-    (new ProcessAiJob($newJob->id))->handle(app(RunAiJob::class));
+    (new ProcessAiGenerationPart($newJob->id, 0, 0))->handle(app(AiGeneration::class));
     expect($newJob->refresh()->error_code)->toBe('authentication');
     Http::assertSent(fn (Request $request): bool => $request->url() === $base.'/chat/completions'
         && $request->hasHeader('Authorization', 'Bearer test-rotated-key'));

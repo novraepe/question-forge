@@ -18,10 +18,12 @@ export default function ImportIndex({
     imports,
     maxUploadMb,
     canUseAi,
+    templateVersion,
 }: {
     imports: Paginated<ImportBatchSummary>;
     maxUploadMb: number;
     canUseAi: boolean;
+    templateVersion: string;
 }) {
     const organization = useOrganization();
 
@@ -37,9 +39,13 @@ export default function ImportIndex({
                             variant="outline"
                             size="sm"
                         >
-                            <a href={template.url([organization.id, format])}>
+                            <a
+                                href={template.url([organization.id, format], {
+                                    query: { v: templateVersion },
+                                })}
+                            >
                                 <Download aria-hidden /> Template{' '}
-                                {format.toUpperCase()}
+                                {format.toUpperCase()} v{templateVersion}
                             </a>
                         </Button>
                     ))}

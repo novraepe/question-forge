@@ -43,8 +43,9 @@ editor. The preview reports recognized unsupported elements.
 
 ## 4. Deterministic parser
 
-The parser recognizes the official template, its five type labels, and
-explicit A–L options. When two or more paragraphs begin with a literal
+The parser recognizes six question types in the official template. It reads
+explicit A–L options for multiple choice and `PAIR` paragraphs for matching.
+When two or more paragraphs begin with a literal
 number and punctuation, the parser offers those boundaries for review.
 A source with uncertain boundaries may be shown as one item. Answer
 keys belong to their question block. Missing or conflicting keys block

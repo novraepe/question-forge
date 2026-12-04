@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Actions\Ai\AiConnectionCatalog;
 use App\Actions\Ai\AiSettings;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\UpdateAiSettingsRequest;
@@ -12,11 +13,12 @@ use Inertia\Response;
 
 class AiSettingsController extends Controller
 {
-    public function edit(AiSettings $settings): Response
+    public function edit(AiSettings $settings, AiConnectionCatalog $catalog): Response
     {
         return Inertia::render('settings/ai', [
             'assistant' => $settings->forPage(AiSettings::Assistant),
             'documentImport' => $settings->forPage(AiSettings::DocumentImport),
+            'catalog' => $catalog->forPage(),
         ]);
     }
 

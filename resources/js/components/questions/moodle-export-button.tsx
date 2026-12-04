@@ -12,9 +12,11 @@ type Selection =
 export function MoodleExportButton({
     selection,
     label,
+    disabled = false,
 }: {
     selection: Selection;
     label: string;
+    disabled?: boolean;
 }) {
     const organization = useOrganization();
 
@@ -25,7 +27,7 @@ export function MoodleExportButton({
                     <Button
                         type="submit"
                         variant="outline"
-                        disabled={processing}
+                        disabled={disabled || processing}
                     >
                         <Download aria-hidden />{' '}
                         {processing ? 'Menyiapkan…' : label}

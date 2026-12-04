@@ -23,7 +23,7 @@ class UpdateAiSettingsRequest extends FormRequest
         return [
             ...$common,
             'provider' => ['required', Rule::in(AiSettings::Providers)],
-            'base_url' => ['exclude_unless:provider,openai_compatible', 'required', 'url:https', 'max:2048'],
+            'base_url' => ['exclude_unless:provider,openai_compatible', 'required', 'url:https,http', 'max:2048'],
             'daily_organization_jobs' => ['required', 'integer', 'between:0,2147483647'],
             'daily_user_jobs' => ['required', 'integer', 'between:0,2147483647'],
             'retention_days' => ['required', 'integer', 'between:1,36500'],

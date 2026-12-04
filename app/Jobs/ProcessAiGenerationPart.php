@@ -46,7 +46,7 @@ class ProcessAiGenerationPart implements ShouldQueue
                 throw $error;
             }
 
-            $generation->fail($this->aiJobId, $this->part, $this->round, $error->getMessage());
+            $generation->fail($this->aiJobId, $this->part, $this->round, $error->getMessage(), reason: $error->reason);
         }
     }
 

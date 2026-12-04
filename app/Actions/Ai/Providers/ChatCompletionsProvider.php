@@ -11,11 +11,17 @@ final readonly class ChatCompletionsProvider implements AiProvider
         #[\SensitiveParameter] private string $key,
         private string $model,
         private int $timeout = 35,
+        private bool $includeSchemaInPrompt = false,
     ) {}
 
     /** @param array<string, mixed> $schema */
     public function complete(string $name, string $instructions, string $input, array $schema, int $maxTokens): ProviderOutput
     {
+        if ($this->includeSchemaInPrompt) {
+            $instructions .= "\nReturn only a JSON object matching this exact JSON Schema. Include every required field, use null where permitted, and omit extra fields.\n"
+                .json_encode($schema, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
+
         $response = ProviderRequest::post(Http::withToken($this->key), $this->url, [
             'model' => $this->model,
             'max_completion_tokens' => $maxTokens,

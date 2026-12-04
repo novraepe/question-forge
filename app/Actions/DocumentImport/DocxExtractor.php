@@ -14,7 +14,7 @@ class DocxExtractor implements DocumentExtractor
         $zip->close();
     }
 
-    public function extract(string $path): ExtractedDocument
+    public function extract(string $path, bool $includeImages = true): ExtractedDocument
     {
         $zip = $this->open($path);
 
@@ -41,11 +41,11 @@ class DocxExtractor implements DocumentExtractor
 
             foreach ($this->children($body) as $block) {
                 if ($block->localName === 'p') {
-                    foreach ($this->paragraph($block, $zip, $relations, $document) as $node) {
+                    foreach ($this->paragraph($block, $zip, $relations, $document, $includeImages) as $node) {
                         $document->add($node);
                     }
                 } elseif ($block->localName === 'tbl') {
-                    $table = $this->table($block, $zip, $relations, $document);
+                    $table = $this->table($block, $zip, $relations, $document, $includeImages);
 
                     if ($table !== null) {
                         $document->add($table);
@@ -162,7 +162,7 @@ class DocxExtractor implements DocumentExtractor
      * @param  array<string, array{target: string, external: bool}>  $relations
      * @return list<array<string, mixed>>
      */
-    private function paragraph(DOMElement $element, ZipArchive $zip, array $relations, ExtractedDocument $document): array
+    private function paragraph(DOMElement $element, ZipArchive $zip, array $relations, ExtractedDocument $document, bool $includeImages): array
     {
         $nodes = [];
         $runs = [];
@@ -210,6 +210,12 @@ class DocxExtractor implements DocumentExtractor
                 } elseif (in_array($piece->localName, ['br', 'cr'], true)) {
                     $formatted[] = ['type' => 'hardBreak'];
                 } elseif (in_array($piece->localName, ['drawing', 'pict'], true)) {
+                    if (! $includeImages) {
+                        $document->warn('Gambar DOCX dilewati saat mengambil teks referensi.');
+
+                        continue;
+                    }
+
                     $blip = $piece->getElementsByTagNameNS('*', 'blip')->item(0);
                     $target = $blip instanceof DOMElement ? ($relations[$this->relationshipAttr($blip, 'embed')] ?? null) : null;
 
@@ -264,7 +270,7 @@ class DocxExtractor implements DocumentExtractor
      * @param  array<string, array{target: string, external: bool}>  $relations
      * @return array<string, mixed>|null
      */
-    private function table(DOMElement $element, ZipArchive $zip, array $relations, ExtractedDocument $document): ?array
+    private function table(DOMElement $element, ZipArchive $zip, array $relations, ExtractedDocument $document, bool $includeImages): ?array
     {
         $rows = [];
 
@@ -281,7 +287,7 @@ class DocxExtractor implements DocumentExtractor
                 }
 
                 foreach ($this->children($cell, 'p') as $paragraph) {
-                    array_push($content, ...$this->paragraph($paragraph, $zip, $relations, $document));
+                    array_push($content, ...$this->paragraph($paragraph, $zip, $relations, $document, $includeImages));
                 }
 
                 $cells[] = [
